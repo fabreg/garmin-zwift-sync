@@ -5,10 +5,12 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 
 from fitcheck import activity, match
 from fitmerge import merge
 from sync_scan import scan, store_original
+from notify_telegram import notify
 
 # Bump whenever merge semantics or validation policy change.
 ENGINE_VERSION = '1'
@@ -27,7 +29,7 @@ def checked_bytes(path, digest):
 
 
 def process(report, state):
-    counts = {'prepared': 0, 'already_prepared': 0, 'refused': 0, 'errors': 0}
+    counts = {'prepared': 0, 'already_prepared': 0, 'refused': 0, 'newly_refused': 0, 'errors': 0}
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     connection = sqlite3.connect(state / 'jobs.sqlite3', timeout=5)
     try:
@@ -73,6 +75,7 @@ def process(report, state):
                     connection.execute('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?)',
                                        (*key, 'refused', None, None))
                     counts['refused'] += 1
+                    counts['newly_refused'] += 1
                     continue
                 try:
                     dest = store_original(state / 'output', output)
@@ -100,11 +103,12 @@ def main():
     try:
         report = scan(args.gc_personal, args.zwift_dir, args.state_dir, args.limit)
         result = process(report, args.state_dir)
-    except (ValueError, OSError, RuntimeError, sqlite3.Error):
+    except (ValueError, OSError, RuntimeError, sqlite3.Error, subprocess.TimeoutExpired):
         parser.exit(2, 'Local processing failed; inspect configuration privately\n')
     # Never emit activity hashes, account identifiers or personal metrics.
-    print(json.dumps({'scan_errors': report['errors'], **result}))
-    return 2 if report['errors'] or result['errors'] or result['refused'] else 0
+    notification = notify(result)
+    print(json.dumps({'scan_errors': report['errors'], **result, 'notification': notification}))
+    return 2 if report['errors'] or result['errors'] or result['newly_refused'] or notification == 'failed' else 0
 
 
 if __name__ == '__main__':
