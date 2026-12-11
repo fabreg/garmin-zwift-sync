@@ -24,6 +24,23 @@ def run_cli(executable, *args):
     return result.stdout
 
 
+def download_fit(executable, aid):
+    # Use the CLI's explicit ZIP output file, rather than assuming stdout is binary.
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / 'activity.zip'
+        run_cli(executable, 'activity-download', str(aid), '-o', str(path))
+        if not path.is_file() or path.stat().st_size > MAX_FIT + 1024 * 1024:
+            raise ValueError('Missing or oversized download')
+        return extract_fit(path.read_bytes())
+
+
+def possible_overlap(edge, zwift):
+    """Cheap conservative filter: disjoint timestamp ranges cannot align."""
+    er, zr = edge[1], zwift[1]
+    return (er[0][253] <= zr[-1][253] + 30 and
+            zr[0][253] <= er[-1][253] + 30)
+
+
 def recent_indoor_ids(rows):
     if not isinstance(rows, list):
         raise ValueError('Unexpected Garmin activity list schema')
@@ -115,7 +132,7 @@ def scan(executable, zwift_folder, state, limit=20):
                 if hashlib.sha256(original.read_bytes()).hexdigest() != digest:
                     raise ValueError('Invalid cached FIT')
             else:
-                data = extract_fit(run_cli(executable, 'activity-download', str(aid), '-o', '-'))
+                data = download_fit(executable, aid)
                 original = store_original(cache, data)
                 with marker.open('x') as stream:
                     stream.write(original.stem + '\n')
@@ -126,6 +143,8 @@ def scan(executable, zwift_folder, state, limit=20):
             report['downloaded_or_cached'] += 1
             candidates = []
             for digest, ride in zwift.items():
+                if not possible_overlap(edge, ride):
+                    continue
                 try:
                     result = match(edge, ride)
                     if result['candidate']:

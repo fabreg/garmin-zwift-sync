@@ -99,3 +99,7 @@ Issues and reproducible bug reports are welcome. Please use synthetic or fully s
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Experimental development
+
+See the [experimental features guide](docs/experimental.md) for the local merge, independent SDK checker, SQLite processing and optional Flask dashboard. Remote account writes remain unsupported.

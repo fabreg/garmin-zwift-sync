@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from sync_scan import extract_fit, recent_indoor_ids, scan, store_original
+from sync_scan import extract_fit, recent_indoor_ids, scan, store_original, possible_overlap
 from test_fitcheck import synthetic_fit
 
 
@@ -40,6 +40,12 @@ class ScanTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             extract_fit(zipped(synthetic_fit(), extra=True))
 
+    def test_overlap_filter(self):
+        edge = ({}, [{253: 100}, {253: 200}])
+        self.assertTrue(possible_overlap(edge, ({}, [{253: 230}, {253: 350}])))
+        self.assertFalse(possible_overlap(edge, ({}, [{253: 231}, {253: 350}])))
+        self.assertFalse(possible_overlap(edge, ({}, [{253: 1}, {253: 69}])))
+
     def test_backup_idempotent(self):
         with tempfile.TemporaryDirectory() as folder:
             data = synthetic_fit()
@@ -60,8 +66,9 @@ class ScanTests(unittest.TestCase):
             def cli(exe, *args):
                 if args[0] == 'activities':
                     return json.dumps(rows).encode()
-                self.assertEqual(args, ('activity-download', '10', '-o', '-'))
-                return zipped(synthetic_fit())
+                self.assertEqual(args[:3], ('activity-download', '10', '-o'))
+                Path(args[3]).write_bytes(zipped(synthetic_fit()))
+                return b''
             with patch('sync_scan.run_cli', side_effect=cli) as call:
                 first = scan('fake', zwift, root / 'state')
                 second = scan('fake', zwift, root / 'state')

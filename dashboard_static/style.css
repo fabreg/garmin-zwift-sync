@@ -1,0 +1,30 @@
+* { box-sizing: border-box; }
+:root { color-scheme: light dark; --bg: #f5f7f8; --surface: #fff; --text: #19272b; --muted: #526269; --line: #dce3e6; --accent: #096b59; --warn: #9a5012; }
+@media (prefers-color-scheme: dark) { :root { --bg: #131b1f; --surface: #1d292e; --text: #ecf1f2; --muted: #a7b9bf; --line: #36464c; --accent: #76d9bc; --warn: #ffc184; } }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 1000px; margin: auto; padding: 2rem 1rem; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+h1 { margin: .2rem 0; font-size: clamp(1.7rem, 4vw, 2.4rem); letter-spacing: -.04em; }
+h2 { font-size: 1.2rem; margin: 0; }
+p { margin: .4rem 0; }
+.eyebrow { font-size: .72rem; letter-spacing: .12em; font-weight: 700; color: var(--accent); }
+.muted, footer { color: var(--muted); }
+.small, footer { font-size: .83rem; }
+.refresh { text-decoration: none; color: var(--accent); background: var(--surface); border: 1px solid var(--line); padding: .5rem .9rem; border-radius: .5rem; }
+.refresh:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.notice, article, .history { background: var(--surface); border: 1px solid var(--line); border-radius: .75rem; padding: 1.2rem; }
+.notice { border-left: 4px solid var(--accent); margin-bottom: 1rem; }
+.notice p { color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .75rem; }
+article span { display: block; font-size: .85rem; color: var(--muted); }
+article strong { display: block; font-size: 2rem; font-variant-numeric: tabular-nums; }
+.history { margin-top: 1.5rem; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; margin-top: .8rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
+th, td { padding: .65rem .5rem; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; }
+.status { font-weight: 600; }
+.prepared { color: var(--accent); }
+.refused { color: var(--warn); }
+.empty { padding: 1.6rem 0; text-align: center; color: var(--muted); }
+footer { margin-top: 1.5rem; text-align: center; }

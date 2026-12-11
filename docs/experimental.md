@@ -1,0 +1,124 @@
+# Experimental features
+
+These features are under active development; local preparation is not remote synchronization. See the [architecture](architecture.md).
+
+## Experimental local merge
+
+```bash
+python fitmerge.py /path/to/garmin.fit /path/to/zwift.fit --output /private/path/merged.fit
+```
+
+This implementation supports one Garmin cycling session with uncompressed timestamps and either one lap or a restricted multi-lap layout, paired with a Zwift virtual cycling activity. It checks manufacturer, activity classification, overlap, sensor alignment and virtual distance endpoints. It preserves original message order, native fields outside the explicit virtual-route update allowlist, and raw developer payloads. The output is a new file, never an overwrite.
+
+The full Zwift summary supplies virtual distance, ascent and descent. Only the recorded overlapping route samples are copied; missing route samples are marked invalid, never invented. The Garmin timer duration and physiological metrics remain unchanged. The JSON report records overlap, distance endpoints, time differences and limitations. Other original native fields (including developer fields) may still describe trainer rather than virtual distance. The exact branch implementation was run locally against the original private proof-of-concept recordings, and reproduced the previously imported activity's core metrics, route sample count and native developer payloads. The resulting FIT passed structural/CRC checks; this is not yet a new Garmin Connect import or independent official SDK validation. This is intentionally experimental: independent FIT decoder validation and a fresh import test remain required before unattended use. Compressed timestamps and unusual routes are rejected. Multi-lap support requires continuous one-second recording, complete aligned route samples, exact cumulative distance endpoints and contiguous lap boundaries at recorded timestamps. Per-lap distance is the difference of the recorded cumulative distance at its boundaries; native lap physiological fields are unchanged. Per-lap ascent/descent are derived from recorded altitude changes only if their rounded totals reconcile with the Zwift session summary, otherwise these fields are marked invalid. Unknown lap fields are preserved, not assigned undocumented coordinate meanings. Real multi-lap rides have not yet been validated.
+
+No account writes, automatic deletion or upload are included.
+
+### Independent validation (optional)
+
+Install the official Garmin FIT Python SDK in a development environment, not on the always-on server unless needed:
+
+```bash
+python -m pip install garmin-fit-sdk
+python sdkcheck.py /path/to/garmin.fit /path/to/zwift.fit /path/to/merged.fit
+```
+
+The independent decoder checks FIT integrity, selected native session and record fields, virtual totals, activity classification and GPS provenance. The command prints only pass/fail results, not coordinates or account/device identifiers. It complements (not replaces) raw developer-byte preservation checks. CI installs the SDK for a synthetic merge test. Real-file SDK validation and a fresh Garmin Connect import remain pending.
+
+### One-shot scheduled preparation (experimental)
+
+```bash
+umask 077
+python process_pending.py --zwift-dir "$HOME/zwift-inbox" \
+  --state-dir "$HOME/.local/share/garmin-zwift-sync" \
+  --gc-personal "$HOME/garmin-test/.venv/bin/gc-personal"
+```
+
+This command scans, prepares unambiguous local pairs and exits. SQLite records results per pair of source hashes and engine version, so completed and refused merges are not repeated. The original FITs and output are content-addressed and verified. A prepared output is not an uploaded or independently SDK-validated activity. It still requires review. The scanner itself currently rechecks local files and candidates, so its scan overhead remains to be optimized.
+
+For Linux scheduling, run the command under `flock` to avoid overlapping scans, initially every five minutes. Do not enable a cron job before validating the real Garmin metadata and local Zwift inbox. No web server or persistent worker is required.
+
+### Optional Flask dashboard
+
+The dashboard reads only local SQLite job history. It does not start scans, contact accounts, upload FIT files or expose credentials, hashes or paths. It uses server-rendered HTML and local CSS, supports system dark mode and has no automatic polling.
+
+On Linux/macOS, install the optional dependencies in a virtual environment and start a single worker bound to loopback:
+
+```bash
+python -m pip install -r requirements-dashboard.txt
+export GZS_STATE_DIR="$HOME/.local/share/garmin-zwift-sync"
+gunicorn --workers 1 --bind 127.0.0.1:8080 'dashboard:create_app()'
+```
+
+Open http://127.0.0.1:8080 locally. Port 8080 is an example; choose a free port. For remote use, keep loopback binding and use an authenticated SSH tunnel or an appropriately access-controlled private reverse proxy. The dashboard does not implement its own login; never expose it directly to the internet or an untrusted LAN. It is optional and may be stopped without affecting the CLI.
+
+The displayed counts refer to processing jobs, not distinct rides or remote sync status. Missing or unavailable database states are shown explicitly. Resource consumption on ARM64 has not yet been measured.
+
+### Optional Telegram notifications
+
+By default, no Telegram requests are made. To opt in, create a dedicated bot and start a private chat with it. Store the bot token in a regular local file outside the repository, with mode 0600. Set the following in the environment of the one-shot runner:
+
+```bash
+export GZS_TELEGRAM_ENABLED=1
+export GZS_TELEGRAM_TOKEN_FILE="$HOME/.config/garmin-zwift-sync/telegram.key"
+export GZS_TELEGRAM_CHAT_ID="YOUR_NUMERIC_PRIVATE_CHAT_ID"
+```
+
+Only counts of newly prepared and newly refused pairs are sent, with an explicit statement that nothing has been uploaded. Already processed jobs do not trigger repeat alerts. The notifier uses the standard library, HTTPS, a ten-second socket timeout and the official Telegram Bot API. No bot daemon, polling, file uploads, coordinates, activity IDs or physiological values. The configured chat and the notification contents are shared with Telegram when enabled. Use a private chat; public channels and groups are not supported. Delivery is best effort, without automatic retries: a failed notification or crash after job commit may result in a missed message. Do not send the token to anyone.
+
+### Native Linux / Raspberry Pi trial
+
+See [native setup](native-setup.md) for a one-shot runner with a nonblocking lock, manual smoke test and resource measurement. Do not activate cron until the live acquisition and real FIT checks pass.
+
+### Local merge benchmark (Linux)
+
+With both original FITs accessible locally:
+
+```bash
+python3 benchmark.py /path/to/garmin.fit /path/to/zwift.fit
+```
+
+This reports wall time, process CPU time, peak RSS in MiB, architecture, Python version and input/output sizes. It runs a full merge in memory without saving an output, contacting external APIs or printing private activity metrics. Run on the Debian desktop first, then on Raspberry Pi before enabling scheduling. A benchmark of the isolated merge does not measure acquisition or dashboard costs; use the native setup guide for full-run measurement. ### First measured result (2026-12-11)
+
+User-reported benchmark on Debian x86_64, Python 3.13.5, using two original FITs from the same roughly 95-minute indoor ride. Tested the local merge implementation before automatic source-order detection was added.
+
+| Measurement | Result |
+| --- | ---: |
+| Garmin input | 305540 bytes |
+| Zwift input | 619849 bytes |
+| Merged output | 396990 bytes |
+| Wall time | 1.783 s |
+| Process CPU time | 1.783 s |
+| Peak RSS | 56.73 MiB |
+
+This single desktop run meets the provisional 100 MiB merge-only target. It is not an ARM64 benchmark or an end-to-end acquisition/dashboard measurement. Repeat with the current version and representative rides before making broader claims.
+
+The benchmark now accepts either argument order, identifying each source using the FIT manufacturer and cycling classification. This change is covered by new synthetic tests; the above timing predates it.
+
+## Roadmap
+
+- [x] Manual proof of concept and initial Garmin Connect import
+- [ ] Verify post-sync activity count and aggregate training load
+- [ ] Repeat controlled indoor ride and test dual heart-rate broadcast
+- [x] Initial read-only FIT inspection and candidate matching CLI
+- [x] Experimental local merge with explicit field allowlist and raw byte checks
+- [x] Reproduce the first proof of concept with the actual local merge CLI
+- [x] Add optional independent Garmin SDK checker and synthetic CI test
+- [x] SDK CI on synthetic input
+- [x] Restricted multi-lap implementation and synthetic regression tests (new CI pending)
+- [ ] Validate real output with the SDK and real multi-lap rides
+- [x] Initial synthetic inspection/matching tests
+- [x] Initial synthetic merge and developer-field tests
+- [ ] Expand regression coverage to other FIT profiles and devices
+- [x] Garmin Personal API download smoke test and initial read-only scanner
+- [ ] Validate Garmin scanner against live native activity metadata
+- [ ] Automate local Zwift file transfer
+- [x] Initial SQLite job state and one-shot local merge preparation
+- [x] Cheap timestamp-range filter before sensor matching; explicit ZIP download path
+- [ ] Optimize repeated parsing; validate scheduling, recovery and resource usage
+- [ ] Package for Linux, macOS and Raspberry Pi with Docker
+- [x] Initial optional read-only Flask dashboard
+- [x] Dashboard CI on synthetic state
+- [x] Optional Telegram notification module and one-shot Linux runner (awaiting new CI)
+- [ ] Measure ARM64 resource usage and verify live Telegram delivery
+
