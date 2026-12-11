@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Garmin Zwift Sync</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="eyebrow">LOCAL ACTIVITY PROCESSOR</p>
+        <h1>Garmin Zwift Sync</h1>
+        <p class="muted">Lightweight · Self-hosted · Privacy-first</p>
+      </div>
+      <a class="refresh" href="{{ url_for('index') }}">Refresh</a>
+    </header>
+    <section class="notice" aria-label="State">
+      {% if state_status == 'ready' %}
+        <strong>Local job history</strong>
+        <p>Database readable. This does not indicate Garmin or Zwift connectivity.</p>
+      {% elif state_status == 'not_initialized' %}
+        <strong>Waiting for the first run</strong>
+        <p>No local job database yet. Run the CLI to prepare activities.</p>
+      {% else %}
+        <strong>Local state unavailable</strong>
+        <p>Check database permissions or retry after processing completes.</p>
+      {% endif %}
+    </section>
+    {% if counts is not none %}
+    <section class="stats" aria-label="Job totals">
+      <article><span>Prepared locally</span><strong>{{ counts.prepared }}</strong></article>
+      <article><span>Refused</span><strong>{{ counts.refused }}</strong></article>
+      <article><span>Other</span><strong>{{ counts.other }}</strong></article>
+    </section>
+    <p class="muted small">Totals count processing jobs, including different engine versions, not distinct activities.</p>
+    {% endif %}
+    <section class="history">
+      <h2>Recent jobs</h2>
+      <p class="muted small">Latest 20 entries by insertion order. No remote uploads are performed.</p>
+      {% if rows %}
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Status</th><th scope="col">Distance</th><th scope="col">Ascent</th><th scope="col">Duration</th><th scope="col">GPS coverage</th><th scope="col">Engine</th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr>
+            <td><span class="status {{ row.status }}">{{ {'prepared': 'Prepared', 'refused': 'Refused', 'unknown': 'Unknown'}[row.status] }}</span></td>
+            <td>{{ '%.2f km'|format(row.distance) if row.distance is not none else '—' }}</td>
+            <td>{{ '%.0f m'|format(row.ascent) if row.ascent is not none else '—' }}</td>
+            <td>{{ '%.1f min'|format(row.duration / 60) if row.duration is not none else '—' }}</td>
+            <td>{{ '%.1f%%'|format(row.coverage * 100) if row.coverage is not none else '—' }}</td>
+            <td>{{ row.version }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+        <p class="empty">No jobs to display.</p>
+      {% endif %}
+    </section>
+    <footer>Read-only dashboard · Local data · No telemetry · No automatic refresh</footer>
+  </main>
+</body>
+</html>
