@@ -4,6 +4,17 @@ Combine two recordings of the same indoor cycling session into a single FIT acti
 
 **Status: experimental proof of concept. The initial read-only inspection CLI is available; automated merging and account synchronization are not implemented yet.**
 
+## Design principles
+
+**Lightweight · Self-hosted · Privacy-first · Open source**
+
+- Designed for small home servers, including Raspberry Pi, without mandatory resident application processes.
+- Local processing and storage; no mandatory hosted backend or telemetry.
+- Native Python installation first, with optional Docker and an optional Flask dashboard.
+- Plain HTML/CSS, SQLite and scheduled CLI runs instead of heavy frontend frameworks or worker stacks.
+
+See [architecture and resource targets](docs/architecture.md). These are project goals, not measured performance claims.
+
 ## Why?
 
 When riding indoors with a Garmin cycling computer and Zwift, each application records different aspects of the same ride:
@@ -70,8 +81,10 @@ For supported export options and the official Garmin Personal API, see [FIT down
 - [ ] Validate Garmin scanner against live native activity metadata
 - [ ] Automate local Zwift file transfer
 - [ ] Add dry-run, local backup, duplicate detection and recovery workflow
-- [ ] Package for Linux, macOS and Raspberry Pi with Docker
-- [ ] Optional dashboard and notifications
+- [ ] Native installation and lightweight scheduled processing on Linux/Raspberry Pi
+- [ ] Optional Docker distribution (ARM64/AMD64)
+- [ ] Optional Flask dashboard, SQLite state and notifications
+- [ ] Measure resource consumption on representative ARM64 hardware
 
 ## Privacy and platform rules
 
