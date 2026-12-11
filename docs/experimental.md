@@ -23,7 +23,7 @@ python -m pip install garmin-fit-sdk
 python sdkcheck.py /path/to/garmin.fit /path/to/zwift.fit /path/to/merged.fit
 ```
 
-The independent decoder checks FIT integrity, selected native session and record fields, virtual totals, activity classification and GPS provenance. The command prints only pass/fail results, not coordinates or account/device identifiers. It complements (not replaces) raw developer-byte preservation checks. CI installs the SDK for a synthetic merge test. Real-file SDK validation and a fresh Garmin Connect import remain pending.
+The independent decoder checks FIT integrity, selected native session and record fields, virtual totals, activity classification and GPS provenance. The command prints only pass/fail results, not coordinates or account/device identifiers. It complements (not replaces) raw developer-byte preservation checks. CI installs the SDK for a synthetic merge test. Real-file SDK validation and a fresh Garmin Connect import remain pending. A real Zwift original exposed a compatibility issue: the FIT protocol permits a zero optional 14-byte header CRC, but the Python SDK integrity method rejects it. The validator checks the original file length and final CRC before normalizing only a memory copy of such an input; all activity data bytes remain unchanged. Other invalid CRCs are rejected. Validation errors identify the source role.
 
 ### One-shot scheduled preparation (experimental)
 

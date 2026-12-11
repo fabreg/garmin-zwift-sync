@@ -6,6 +6,8 @@ import argparse
 import json
 from pathlib import Path
 
+from fitcheck import crc
+
 
 NATIVE_SESSION = (
     'total_timer_time', 'total_elapsed_time', 'avg_heart_rate', 'max_heart_rate',
@@ -17,16 +19,38 @@ NATIVE_RECORD = ('timestamp', 'heart_rate', 'power', 'cadence', 'temperature')
 VIRTUAL_TOTALS = ('total_distance', 'total_ascent', 'total_descent')
 
 
+def sdk_bytes(data):
+    """Normalize an omitted optional header CRC only after validating the original."""
+    if len(data) < 14 or data[0] not in (12, 14) or data[8:12] != b'.FIT':
+        raise ValueError('Invalid FIT header')
+    if data[0] + int.from_bytes(data[4:8], 'little') + 2 != len(data):
+        raise ValueError('Invalid FIT length')
+    if crc(data) != 0:
+        raise ValueError('Invalid original FIT file CRC')
+    if data[0] == 14:
+        expected = crc(data[:12]).to_bytes(2, 'little')
+        if data[12:14] == b'\x00\x00' and expected != b'\x00\x00':
+            # FIT protocol explicitly permits a zero optional header CRC.
+            # The Python SDK's check_integrity rejects that representation.
+            # Normalize only a memory copy, preserving every data record byte.
+            normalized = data[:12] + expected + data[14:-2]
+            return normalized + crc(normalized).to_bytes(2, 'little')
+        if data[12:14] != expected:
+            raise ValueError('Invalid FIT header CRC')
+    return data
+
+
 def load(path):
     from garmin_fit_sdk import Decoder, Stream
-    if not Decoder(Stream.from_file(str(path))).check_integrity():
+    data = sdk_bytes(path.read_bytes())
+    if not Decoder(Stream.from_byte_array(bytearray(data))).check_integrity():
         raise ValueError('Official SDK integrity check failed')
-    messages, errors = Decoder(Stream.from_file(str(path))).read(
+    messages, errors = Decoder(Stream.from_byte_array(bytearray(data))).read(
         apply_scale_and_offset=False, convert_datetimes_to_dates=False,
         convert_types_to_strings=False, expand_sub_fields=False,
         expand_components=False, merge_heart_rates=False)
     if errors:
-        raise ValueError('Official SDK could not decode all messages')
+        raise ValueError('Official SDK decode failed (' + type(errors[0]).__name__ + ')')
     sessions = messages.get('session_mesgs', [])
     records = messages.get('record_mesgs', [])
     if len(sessions) != 1 or not records:
@@ -89,7 +113,16 @@ def main():
     parser.add_argument('merged', type=Path)
     args = parser.parse_args()
     try:
-        report = compare(*(load(path) for path in (args.garmin, args.zwift, args.merged)))
+        decoded = []
+        for role, path in zip(('Garmin original', 'Zwift original', 'Merged output'),
+                              (args.garmin, args.zwift, args.merged)):
+            try:
+                decoded.append(load(path))
+            except ValueError as exc:
+                parser.exit(2, f'SDK validation failed [{role}]: {exc}\n')
+            except OSError:
+                parser.exit(2, f'SDK validation failed [{role}]: unreadable FIT\n')
+        report = compare(*decoded)
     except ImportError:
         parser.exit(2, 'Install optional validation dependency: pip install garmin-fit-sdk\n')
     except (ValueError, OSError):

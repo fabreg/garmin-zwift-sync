@@ -4,11 +4,44 @@ import tempfile
 import unittest
 
 from fitmerge import merge
-from sdkcheck import compare, load
+from sdkcheck import compare, load, sdk_bytes
+from fitcheck import crc
 from test_fitmerge import fixture, alignment
 
 
+def optional_crc_fixture():
+    data = fixture(virtual=True, shift=3)
+    head = bytes([14]) + data[1:12]
+    body = head + b'\x00\x00' + data[12:-2]
+    return body + crc(body).to_bytes(2, 'little')
+
+
 class ComparisonTests(unittest.TestCase):
+    def test_optional_header_crc_normalization_preserves_records(self):
+        data = optional_crc_fixture()
+        normalized = sdk_bytes(data)
+        self.assertEqual(normalized[14:-2], data[14:-2])
+        self.assertEqual(crc(normalized), 0)
+        self.assertEqual(crc(normalized[:14]), 0)
+        self.assertEqual(sdk_bytes(normalized), normalized)
+
+    def test_optional_header_crc_does_not_hide_corruption(self):
+        data = bytearray(optional_crc_fixture())
+        data[20] ^= 1
+        with self.assertRaisesRegex(ValueError, 'original FIT file CRC'):
+            sdk_bytes(bytes(data))
+
+    @unittest.skipUnless(importlib.util.find_spec('garmin_fit_sdk'), 'Optional Garmin SDK not installed')
+    def test_sdk_accepts_optional_header_crc(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'zwift.fit'
+            data = optional_crc_fixture()
+            path.write_bytes(data)
+            session, records = load(path)
+            self.assertEqual(session['sub_sport'], 58)
+            self.assertEqual(len(records), 150)
+            self.assertEqual(path.read_bytes(), data)
+
     def test_detects_changed_native_power(self):
         edge = ({'sport': 2, 'sub_sport': 6}, [{'power': 123}])
         virtual = ({'sub_sport': 58, 'total_distance': 100,
