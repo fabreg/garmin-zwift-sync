@@ -54,6 +54,22 @@ Open http://127.0.0.1:8080 locally. Port 8080 is an example; choose a free port.
 
 The displayed counts refer to processing jobs, not distinct rides or remote sync status. Missing or unavailable database states are shown explicitly. Resource consumption on ARM64 has not yet been measured.
 
+### Optional Telegram notifications
+
+By default, no Telegram requests are made. To opt in, create a dedicated bot and start a private chat with it. Store the bot token in a regular local file outside the repository, with mode 0600. Set the following in the environment of the one-shot runner:
+
+```bash
+export GZS_TELEGRAM_ENABLED=1
+export GZS_TELEGRAM_TOKEN_FILE="$HOME/.config/garmin-zwift-sync/telegram.key"
+export GZS_TELEGRAM_CHAT_ID="YOUR_NUMERIC_PRIVATE_CHAT_ID"
+```
+
+Only counts of newly prepared and newly refused pairs are sent, with an explicit statement that nothing has been uploaded. Already processed jobs do not trigger repeat alerts. The notifier uses the standard library, HTTPS, a ten-second socket timeout and the official Telegram Bot API. No bot daemon, polling, file uploads, coordinates, activity IDs or physiological values. The configured chat and the notification contents are shared with Telegram when enabled. Use a private chat; public channels and groups are not supported. Delivery is best effort, without automatic retries: a failed notification or crash after job commit may result in a missed message. Do not send the token to anyone.
+
+### Native Linux / Raspberry Pi trial
+
+See [native setup](native-setup.md) for a one-shot runner with a nonblocking lock, manual smoke test and resource measurement. Do not activate cron until the live acquisition and real FIT checks pass.
+
 ## Roadmap
 
 - [x] Manual proof of concept and initial Garmin Connect import
@@ -72,8 +88,11 @@ The displayed counts refer to processing jobs, not distinct rides or remote sync
 - [ ] Validate Garmin scanner against live native activity metadata
 - [ ] Automate local Zwift file transfer
 - [x] Initial SQLite job state and one-shot local merge preparation
-- [ ] Optimize repeated scans; validate scheduling, recovery and resource usage
+- [x] Cheap timestamp-range filter before sensor matching; explicit ZIP download path
+- [ ] Optimize repeated parsing; validate scheduling, recovery and resource usage
 - [ ] Package for Linux, macOS and Raspberry Pi with Docker
 - [x] Initial optional read-only Flask dashboard
-- [ ] Verify dashboard CI, measure ARM64 resource usage, add notifications
+- [x] Dashboard CI on synthetic state
+- [x] Optional Telegram notification module and one-shot Linux runner (awaiting new CI)
+- [ ] Measure ARM64 resource usage and verify live Telegram delivery
 
