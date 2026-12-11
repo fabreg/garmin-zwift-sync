@@ -1,2 +1,59 @@
-# garmin-zwift-sync
-Merge Garmin and Zwift FIT activities automatically
+# Garmin Zwift Sync
+
+Combine two recordings of the same indoor cycling session into a single FIT activity, retaining native Garmin training metrics and adding the virtual route recorded by Zwift.
+
+**Status: experimental proof of concept. No downloadable release or automated account synchronization yet.**
+
+## Why?
+
+When riding indoors with a Garmin cycling computer and Zwift, each application records different aspects of the same ride:
+
+- Garmin: native training effect, exercise load, heart rate, stamina, performance condition and Connect IQ fields.
+- Zwift: virtual route, elevation, distance and speed.
+
+The goal is to combine actual recorded data from both sources without inventing measurements, duplicating rides or misrepresenting virtual cycling as outdoor cycling.
+
+## Proposed workflow
+
+1. Save the same ride in Zwift and on a Garmin device.
+2. Obtain both original FIT files and keep immutable local backups.
+3. Match activities by timestamps and overlapping sensor data; refuse ambiguous matches.
+4. Preserve Garmin-native physiological and developer fields while integrating Zwift virtual route data.
+5. Validate FIT integrity, time alignment and summary consistency.
+6. Produce a separate output FIT for manual review and optional import.
+
+Future versions may support authenticated downloads and controlled replacement in Garmin Connect. Remote writes and deletions are not implemented and must remain opt-in.
+
+## Proof of concept
+
+A manually merged activity from an Edge 840 and Zwift was successfully imported into Garmin Connect. The activity displayed the virtual map, distance and elevation together with native training effect, exercise load, heart rate, stamina, performance condition and Connect IQ data. Challenge counters were consistent with the replacement, and the displayed acute training load did not change immediately after import.
+
+This is evidence from **one ride**, not proof of reliable challenge eligibility, aggregate training load behavior or compatibility with all devices. A second controlled ride and post-sync checks are still needed.
+
+Initial test environment: Edge 840, Venu 4, KICKR CORE 2, Zwift on macOS and Garmin Connect. Dual ANT+/Bluetooth heart-rate broadcasting remains to be tested in this setup.
+
+## Roadmap
+
+- [x] Manual proof of concept and initial Garmin Connect import
+- [ ] Verify post-sync activity count and aggregate training load
+- [ ] Repeat controlled indoor ride and test dual heart-rate broadcast
+- [ ] Implement local FIT inspection, matching, merge and validation CLI
+- [ ] Add synthetic fixtures and automated regression tests
+- [ ] Investigate authorized FIT retrieval from Garmin Connect and Zwift
+- [ ] Add dry-run, local backup, duplicate detection and recovery workflow
+- [ ] Package for Linux, macOS and Raspberry Pi with Docker
+- [ ] Optional dashboard and notifications
+
+## Privacy and platform rules
+
+Never commit personal FIT files, activity screenshots, account tokens, GPS tracks or device identifiers. Use synthetic fixtures for public tests. Keep original recordings and process personal activity data locally.
+
+This project is not affiliated with Garmin, Zwift, Strava or Wahoo. Modified activity files may not be eligible for badges, challenges or other platform features. Follow each platform's rules; do not use the project to bypass challenge eligibility, falsify activities or claim duplicate credits. The tool will preserve virtual cycling classification and will not promise badge eligibility. Unofficial interfaces may change or be unavailable.
+
+## Contributing
+
+Issues and reproducible bug reports are welcome. Please use synthetic or fully sanitized examples, not original personal activities. See [the validation plan](docs/validation.md) for the initial acceptance criteria.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
