@@ -1,0 +1,171 @@
+"""Read-only Garmin retrieval and local Zwift matching; no account writes."""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+import zipfile
+
+from fitcheck import activity, match, read_fit
+
+MAX_FIT = 32 * 1024 * 1024
+
+
+def run_cli(executable, *args):
+    # No shell, no key in argv, and no response bodies in logs.
+    result = subprocess.run([executable, '--quiet', *args], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, timeout=120, check=False)
+    if result.returncode:
+        raise RuntimeError('Garmin CLI failed; check local authentication and connectivity')
+    return result.stdout
+
+
+def recent_indoor_ids(rows):
+    if not isinstance(rows, list):
+        raise ValueError('Unexpected Garmin activity list schema')
+    ids = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError('Unexpected Garmin activity row')
+        kind = row.get('activityType')
+        if not isinstance(kind, dict) or kind.get('typeKey') != 'indoor_cycling':
+            continue
+        value = row.get('activityId')
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            ids.add(value)
+    return sorted(ids)
+
+
+def extract_fit(blob):
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        entries = [x for x in archive.infolist()
+                   if not x.is_dir() and x.filename.lower().endswith('.fit')]
+        if len(entries) != 1 or not 0 < entries[0].file_size <= MAX_FIT:
+            raise ValueError('Expected exactly one FIT of supported size')
+        # Never extract paths from the archive.
+        with archive.open(entries[0]) as source:
+            data = source.read(MAX_FIT + 1)
+        if len(data) > MAX_FIT:
+            raise ValueError('FIT exceeds size limit')
+        read_fit(data)
+        return data
+
+
+def store_original(folder, data):
+    digest = hashlib.sha256(data).hexdigest()
+    dest = folder / (digest + '.fit')
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if dest.exists():
+        if dest.read_bytes() != data:
+            raise ValueError('Existing backup does not match hash')
+        return dest
+    # Link a completed private temporary file atomically, never overwrite.
+    fd, temp = tempfile.mkstemp(dir=folder)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temp, dest)
+        except FileExistsError:
+            if dest.read_bytes() != data:
+                raise ValueError('Concurrent backup does not match hash')
+    finally:
+        os.unlink(temp)
+    return dest
+
+
+def scan(executable, zwift_folder, state, limit=20):
+    report = {'downloaded_or_cached': 0, 'matches': [], 'skipped': 0, 'errors': 0}
+    zwift = {}
+    for path in sorted(zwift_folder.glob('*.fit')):
+        try:
+            first = path.stat()
+            if time.time() - first.st_mtime < 30 or not 0 < first.st_size <= MAX_FIT:
+                continue
+            data = path.read_bytes()
+            second = path.stat()
+            if (first.st_size, first.st_mtime_ns) != (second.st_size, second.st_mtime_ns):
+                continue
+            original = store_original(state / 'zwift', data) if read_fit(data) else None
+            if original is not None:
+                parsed = activity(original)
+                if parsed[0].get(6) == 58:
+                    zwift[original.stem] = parsed
+        except (ValueError, OSError):
+            report['skipped'] += 1
+    if not zwift:
+        return report
+    rows = json.loads(run_cli(executable, 'activities', '--limit', str(limit)))
+    cache = state / 'garmin'
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for aid in recent_indoor_ids(rows):
+        try:
+            marker = cache / (str(aid) + '.txt')
+            if marker.exists():
+                digest = marker.read_text().strip()
+                if len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+                    raise ValueError('Invalid cache marker')
+                original = cache / (digest + '.fit')
+                if hashlib.sha256(original.read_bytes()).hexdigest() != digest:
+                    raise ValueError('Invalid cached FIT')
+            else:
+                data = extract_fit(run_cli(executable, 'activity-download', str(aid), '-o', '-'))
+                original = store_original(cache, data)
+                with marker.open('x') as stream:
+                    stream.write(original.stem + '\n')
+            edge = activity(original)
+            if edge[0].get(6) != 6:
+                report['skipped'] += 1
+                continue
+            report['downloaded_or_cached'] += 1
+            candidates = []
+            for digest, ride in zwift.items():
+                try:
+                    result = match(edge, ride)
+                    if result['candidate']:
+                        candidates.append((digest, result))
+                except ValueError:
+                    continue
+            if len(candidates) == 1:
+                digest, result = candidates[0]
+                report['matches'].append({'garmin_sha256': original.stem,
+                                          'zwift_sha256': digest, **result})
+            else:
+                report['skipped'] += 1
+        except (ValueError, OSError, RuntimeError, zipfile.BadZipFile, subprocess.TimeoutExpired):
+            report['errors'] += 1
+    # Reject reuse of either source across multiple candidate pairs.
+    pairs = report['matches']
+    report['matches'] = [p for p in pairs
+                         if sum(q['zwift_sha256'] == p['zwift_sha256'] for q in pairs) == 1
+                         and sum(q['garmin_sha256'] == p['garmin_sha256'] for q in pairs) == 1]
+    report['skipped'] += len(pairs) - len(report['matches'])
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--zwift-dir', type=Path, required=True)
+    parser.add_argument('--state-dir', type=Path, required=True)
+    parser.add_argument('--gc-personal', default='gc-personal')
+    parser.add_argument('--limit', type=int, default=20, choices=range(1, 101))
+    args = parser.parse_args()
+    if not args.zwift_dir.is_dir():
+        parser.error('Zwift directory does not exist')
+    os.umask(0o077)
+    try:
+        report = scan(args.gc_personal, args.zwift_dir, args.state_dir, args.limit)
+    except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        parser.exit(2, 'Scan failed; check local configuration and API response format\n')
+    print(json.dumps(report, indent=2))
+    return 2 if report['errors'] else 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
