@@ -34,7 +34,20 @@ The supported web export is https://www.zwift.com/feed → Just Me → activity 
 
 Reference: https://support.zwift.com/en_us/locating-your-activity-log-and-workout-files-BykKO63fr
 
-An initial automated workflow can watch a local folder shared from the Mac to the Raspberry Pi. This avoids collecting Zwift login credentials or relying on undocumented authentication. An official automated cloud download interface has not been verified.
+### Automated local transfer (preferred)
+
+The documented cloud export is a manual fallback. Zwift's [European terms](https://support.zwift.com/en_us/terms-of-service-for-users-in-europe-ryVA3WpbB) restrict automated access, and its [terms FAQ](https://support.zwift.com/en_us/zwift-terms-of-service-faq-S11VRRTV) asks users to obtain written consent for bot use. Do not implement unattended website login, scraping or unofficial download endpoints without authorization.
+
+Instead, copy the locally generated FIT files from the Mac to a private inbox on the Raspberry Pi using a one-way file synchronization service or scheduled SSH/rsync transfer. The Mac only needs to be awake until the transfer has completed; after that, the Raspberry Pi can process the ride independently.
+
+- Source: `~/Documents/Zwift/Activities/` on macOS.
+- Destination: private `zwift-inbox/` on the Raspberry Pi (outside the repository).
+- Transfer only FIT files, without propagating deletions or overwriting immutable backups.
+- Ensure incomplete files are not processed: use atomic destination writes where possible, then allow the scanner to verify the FIT length and checksum.
+- Run the local scanner against the destination inbox and use the SHA-256 cache to deduplicate repeat transfers.
+- Validate a real ride from Mac to Raspberry Pi before enabling unattended processing.
+
+An authorized cloud integration may be investigated separately if Zwift grants permission. Manual web export remains supported. Local transfer setup and end-to-end testing are still pending.
 
 ## Next steps
 
