@@ -72,7 +72,7 @@ python sync_scan.py --zwift-dir "$HOME/zwift-inbox" \
 
 The scanner reads completed local Zwift FITs, requests a bounded list of recent Garmin activities, downloads only activities whose metadata identifies them as indoor cycling, and verifies the FIT classification before matching. It caches downloaded files by SHA-256, preserves originals, and reports only unambiguous one-to-one candidates. It does not merge or upload anything. A real native indoor download and a nonmatching ride rejection have been observed; automatic acquisition of a matching pair still needs a controlled trial. Re-running scans is safe for originals; serialize runs to avoid cache races. Keep the state directory and scan output private.
 
-For supported export options and the official Garmin Personal API, see [FIT downloads](docs/downloads.md).
+For supported export options and the official Garmin Personal API, see [FIT downloads](docs/downloads.md). To transfer local Zwift FITs from a Mac without cloud access, see the [macOS transfer guide](docs/macos-transfer.md).
 
 ## Roadmap
 
@@ -86,7 +86,8 @@ For supported export options and the official Garmin Personal API, see [FIT down
 - [x] Garmin Personal API download smoke test and initial read-only scanner
 - [x] Initial real native indoor retrieval and nonmatching ride rejection
 - [ ] Full automatic acquisition and preparation of a matching real pair
-- [ ] Automate local Zwift file transfer
+- [x] Implement one-way macOS FIT transfer (experimental)
+- [ ] Verify real Mac-to-receiver transfer and scheduling
 - [ ] Add dry-run, local backup, duplicate detection and recovery workflow
 - [ ] Native installation and lightweight scheduled processing on Linux/Raspberry Pi
 - [ ] Optional Docker distribution (ARM64/AMD64)

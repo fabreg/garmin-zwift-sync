@@ -123,7 +123,8 @@ The benchmark now accepts either argument order, identifying each source using t
 - [x] Garmin Personal API download smoke test and initial read-only scanner
 - [x] Initial real native indoor download and nonmatching ride rejection
 - [ ] Full live acquisition of a matching pair
-- [ ] Automate local Zwift file transfer
+- [x] Implement one-way local Zwift transfer and scheduling guide
+- [ ] Test real Mac-to-receiver transfer and launchd
 - [x] Initial SQLite job state and one-shot local merge preparation
 - [x] Real local pair preparation and duplicate-job prevention confirmed
 - [x] Dashboard displayed real prepared job after restart

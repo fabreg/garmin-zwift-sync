@@ -4,7 +4,7 @@ Experimental local preparation only. No account uploads or deletes. The applicat
 
 ## Prerequisites
 
-Python 3.10+, git, util-linux (flock), and the separately installed Garmin Personal API CLI. Verify the CLI authentication privately. Use an inbox containing completed Zwift FITs only; transfer them locally until an authorized cloud interface is available. Do not copy entire archives of old rides into the active inbox. Preserve those originals separately.
+Python 3.10+, git, util-linux (flock), and the separately installed Garmin Personal API CLI. Verify the CLI authentication privately. Use an inbox containing completed Zwift FITs only; transfer them locally until an authorized cloud interface is available. See the [macOS transfer guide](macos-transfer.md) for a one-way SSH/rsync sender. Do not copy entire archives of old rides into the active inbox. Preserve those originals separately.
 
 ## Manual run
 
