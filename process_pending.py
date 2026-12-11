@@ -1,5 +1,7 @@
 """One-shot local processing. No web server and no remote account writes."""
 import argparse
+from datetime import datetime, timedelta, timezone
+import tempfile
 import hashlib
 import json
 import os
@@ -9,7 +11,7 @@ import subprocess
 
 from fitcheck import activity, match
 from fitmerge import merge
-from sync_scan import scan, store_original
+from sync_scan import scan, store_original, MAX_FIT
 from notify_telegram import notify
 
 # Bump whenever merge semantics or validation policy change.
@@ -28,8 +30,56 @@ def checked_bytes(path, digest):
     return data
 
 
-def process(report, state):
-    counts = {'prepared': 0, 'already_prepared': 0, 'refused': 0, 'newly_refused': 0, 'errors': 0}
+def activity_start(edge):
+    session, records = edge
+    stamp = session.get(2, records[0][253])
+    return (datetime(1989, 12, 31, tzinfo=timezone.utc) + timedelta(seconds=stamp)).isoformat()
+
+
+def sdk_status(gp, zp, dest):
+    from sdkcheck import load, compare
+    try:
+        result = compare(load(gp), load(zp), load(dest))
+        return 'passed' if result['ok'] else 'failed'
+    except ImportError:
+        return 'unavailable'
+    except (ValueError, OSError, RuntimeError):
+        return 'failed'
+
+
+def write_run_status(state, report, outcome):
+    """Publish a small atomic snapshot of the last completed scan, no IDs or paths."""
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    keys = ('zwift_ready', 'zwift_waiting', 'zwift_invalid', 'garmin_list_checked',
+            'garmin_errors', 'downloaded_or_cached', 'errors')
+    data = {key: report[key] for key in keys if key in report}
+    data.update(completed_at=datetime.now(timezone.utc).isoformat(), outcome=outcome)
+    fd, temp = tempfile.mkstemp(dir=state)
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            json.dump(data, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, state / 'last-run.json')
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def local_pair(garmin, zwift, state):
+    for path in (garmin, zwift):
+        if not 0 < path.stat().st_size <= MAX_FIT:
+            raise ValueError('Unsupported FIT size')
+    result = match(activity(garmin), activity(zwift))
+    if not result['candidate']:
+        raise ValueError('Local pair does not match')
+    gp = store_original(state / 'garmin', garmin.read_bytes())
+    zp = store_original(state / 'zwift', zwift.read_bytes())
+    return {'matches': [{'garmin_sha256': gp.stem, 'zwift_sha256': zp.stem, **result}], 'errors': 0}
+
+
+def process(report, state, validate_sdk=False):
+    counts = {'prepared': 0, 'already_prepared': 0, 'refused': 0, 'newly_refused': 0, 'errors': 0, 'sdk_failed': 0}
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     connection = sqlite3.connect(state / 'jobs.sqlite3', timeout=5)
     try:
@@ -48,14 +98,30 @@ def process(report, state):
             with connection:
                 connection.execute('BEGIN IMMEDIATE')
                 row = connection.execute(
-                    'SELECT status, output FROM jobs WHERE garmin=? AND zwift=? AND version=?',
+                    'SELECT status, output, report FROM jobs WHERE garmin=? AND zwift=? AND version=?',
                     key).fetchone()
                 if row:
                     if row[0] == 'refused':
                         counts['refused'] += 1
                     elif row[0] == 'prepared' and digest_ok(row[1]):
                         try:
-                            checked_bytes(state / 'output' / (row[1] + '.fit'), row[1])
+                            dest = state / 'output' / (row[1] + '.fit')
+                            checked_bytes(dest, row[1])
+                            details = json.loads(row[2] or '{}')
+                            if not isinstance(details, dict):
+                                raise ValueError('Invalid job report')
+                            gp = state / 'garmin' / (g + '.fit')
+                            zp = state / 'zwift' / (z + '.fit')
+                            if 'activity_start_utc' not in details or validate_sdk:
+                                checked_bytes(gp, g)
+                                checked_bytes(zp, z)
+                                details['activity_start_utc'] = activity_start(activity(gp))
+                                if validate_sdk:
+                                    details['sdk_validation'] = sdk_status(gp, zp, dest)
+                                    if details['sdk_validation'] != 'passed':
+                                        counts['sdk_failed'] += 1
+                                connection.execute('UPDATE jobs SET report=? WHERE garmin=? AND zwift=? AND version=?',
+                                                   (json.dumps(details), *key))
                             counts['already_prepared'] += 1
                         except (OSError, ValueError):
                             counts['errors'] += 1
@@ -70,7 +136,9 @@ def process(report, state):
                     counts['errors'] += 1
                     continue
                 try:
-                    output, details = merge(gb, zb, match(activity(gp), activity(zp)))
+                    edge = activity(gp)
+                    output, details = merge(gb, zb, match(edge, activity(zp)))
+                    details['activity_start_utc'] = activity_start(edge)
                 except (ValueError, OverflowError):
                     connection.execute('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?)',
                                        (*key, 'refused', None, None))
@@ -82,6 +150,10 @@ def process(report, state):
                 except (OSError, ValueError):
                     counts['errors'] += 1
                     continue
+                if validate_sdk:
+                    details['sdk_validation'] = sdk_status(gp, zp, dest)
+                    if details['sdk_validation'] != 'passed':
+                        counts['sdk_failed'] += 1
                 connection.execute('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?)',
                                    (*key, 'prepared', dest.stem, json.dumps(details)))
                 counts['prepared'] += 1
@@ -92,23 +164,36 @@ def process(report, state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--zwift-dir', type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--zwift-dir', type=Path)
+    source.add_argument('--local-pair', type=Path, nargs=2, metavar=('GARMIN', 'ZWIFT'))
+    parser.add_argument('--validate-sdk', action='store_true', help='Run optional official SDK checks on matched outputs')
     parser.add_argument('--state-dir', type=Path, required=True)
     parser.add_argument('--gc-personal', default='gc-personal')
     parser.add_argument('--limit', type=int, default=20, choices=range(1, 101))
     args = parser.parse_args()
-    if not args.zwift_dir.is_dir():
+    if args.zwift_dir is not None and not args.zwift_dir.is_dir():
         parser.error('Zwift directory does not exist')
     os.umask(0o077)
+    report = {}
     try:
-        report = scan(args.gc_personal, args.zwift_dir, args.state_dir, args.limit)
-        result = process(report, args.state_dir)
+        report = (local_pair(*args.local_pair, args.state_dir) if args.local_pair else
+                  scan(args.gc_personal, args.zwift_dir, args.state_dir, args.limit))
+        result = process(report, args.state_dir, validate_sdk=args.validate_sdk)
+        failed = bool(report['errors'] or result['errors'] or result['newly_refused'] or result['sdk_failed'])
+        if not args.local_pair:
+            write_run_status(args.state_dir, report, 'issues' if failed else 'completed')
     except (ValueError, OSError, RuntimeError, sqlite3.Error, subprocess.TimeoutExpired):
+        if not args.local_pair:
+            try:
+                write_run_status(args.state_dir, report, 'failed')
+            except OSError:
+                pass
         parser.exit(2, 'Local processing failed; inspect configuration privately\n')
-    # Never emit activity hashes, account identifiers or personal metrics.
-    notification = notify(result)
+    # Local-pair review never sends a notification or reports a live scan.
+    notification = 'disabled' if args.local_pair else notify(result)
     print(json.dumps({'scan_errors': report['errors'], **result, 'notification': notification}))
-    return 2 if report['errors'] or result['errors'] or result['newly_refused'] or notification == 'failed' else 0
+    return 2 if failed or notification == 'failed' else 0
 
 
 if __name__ == '__main__':

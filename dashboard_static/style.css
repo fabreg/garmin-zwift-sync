@@ -28,3 +28,8 @@ th { color: var(--muted); font-weight: 600; }
 .refused { color: var(--warn); }
 .empty { padding: 1.6rem 0; text-align: center; color: var(--muted); }
 footer { margin-top: 1.5rem; text-align: center; }
+
+.operations { margin-top: 0; margin-bottom: 1rem; }
+.sources { margin-top: .75rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.sources article strong { font-size: 1rem; margin-top: .3rem; }
+.sources article { padding: .8rem; }

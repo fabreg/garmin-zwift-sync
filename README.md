@@ -2,7 +2,7 @@
 
 Combine two recordings of the same indoor cycling session into a single FIT activity, retaining native Garmin training metrics and adding the virtual route recorded by Zwift.
 
-**Status: experimental proof of concept. The initial read-only inspection CLI is available; automated merging and account synchronization are not implemented yet.**
+**Status: experimental alpha development. Local FIT matching, merge preparation, SQLite history and an optional dashboard are implemented. Automatic remote account synchronization is not implemented.**
 
 ## Design principles
 
@@ -70,7 +70,7 @@ python sync_scan.py --zwift-dir "$HOME/zwift-inbox" \
   --gc-personal "$HOME/garmin-test/.venv/bin/gc-personal"
 ```
 
-The scanner reads completed local Zwift FITs, requests a bounded list of recent Garmin activities, downloads only activities whose metadata identifies them as indoor cycling, and verifies the FIT classification before matching. It caches downloaded files by SHA-256, preserves originals, and reports only unambiguous one-to-one candidates. It does not merge or upload anything. The current Garmin list schema and type filter must be validated on a real native indoor activity; the tests use synthetic responses. Re-running scans is safe for originals; serialize runs to avoid cache races. Keep the state directory and scan output private.
+The scanner reads completed local Zwift FITs, requests a bounded list of recent Garmin activities, downloads only activities whose metadata identifies them as indoor cycling, and verifies the FIT classification before matching. It caches downloaded files by SHA-256, preserves originals, and reports only unambiguous one-to-one candidates. It does not merge or upload anything. A real native indoor download and a nonmatching ride rejection have been observed; automatic acquisition of a matching pair still needs a controlled trial. Re-running scans is safe for originals; serialize runs to avoid cache races. Keep the state directory and scan output private.
 
 For supported export options and the official Garmin Personal API, see [FIT downloads](docs/downloads.md).
 
@@ -80,16 +80,18 @@ For supported export options and the official Garmin Personal API, see [FIT down
 - [ ] Verify post-sync activity count and aggregate training load
 - [ ] Repeat controlled indoor ride and test dual heart-rate broadcast
 - [x] Initial read-only FIT inspection and candidate matching CLI
-- [ ] Implement actual merge and output validation
+- [x] Implement experimental local merge and optional independent SDK validation
 - [x] Initial synthetic inspection/matching tests
 - [ ] Expand regression tests to cover merge and developer-field preservation
 - [x] Garmin Personal API download smoke test and initial read-only scanner
-- [ ] Validate Garmin scanner against live native activity metadata
+- [x] Initial real native indoor retrieval and nonmatching ride rejection
+- [ ] Full automatic acquisition and preparation of a matching real pair
 - [ ] Automate local Zwift file transfer
 - [ ] Add dry-run, local backup, duplicate detection and recovery workflow
 - [ ] Native installation and lightweight scheduled processing on Linux/Raspberry Pi
 - [ ] Optional Docker distribution (ARM64/AMD64)
-- [ ] Optional Flask dashboard, SQLite state and notifications
+- [x] Optional Flask dashboard, SQLite state and notification implementation
+- [x] Local real-pair preparation, duplicate-job prevention and dashboard display
 - [ ] Measure resource consumption on representative ARM64 hardware
 
 ## Privacy and platform rules

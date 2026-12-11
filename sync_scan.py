@@ -98,30 +98,43 @@ def store_original(folder, data):
 
 
 def scan(executable, zwift_folder, state, limit=20):
-    report = {'downloaded_or_cached': 0, 'matches': [], 'skipped': 0, 'errors': 0}
+    report = {'downloaded_or_cached': 0, 'matches': [], 'skipped': 0, 'errors': 0,
+              'zwift_ready': 0, 'zwift_waiting': 0, 'zwift_invalid': 0,
+              'garmin_list_checked': False, 'garmin_errors': 0}
     zwift = {}
     for path in sorted(zwift_folder.glob('*.fit')):
         try:
             first = path.stat()
-            if time.time() - first.st_mtime < 30 or not 0 < first.st_size <= MAX_FIT:
+            if time.time() - first.st_mtime < 30:
+                report['zwift_waiting'] += 1
+                continue
+            if not 0 < first.st_size <= MAX_FIT:
+                report['zwift_invalid'] += 1
                 continue
             data = path.read_bytes()
             second = path.stat()
             if (first.st_size, first.st_mtime_ns) != (second.st_size, second.st_mtime_ns):
+                report['zwift_waiting'] += 1
                 continue
             original = store_original(state / 'zwift', data) if read_fit(data) else None
             if original is not None:
                 parsed = activity(original)
                 if parsed[0].get(6) == 58:
                     zwift[original.stem] = parsed
+                else:
+                    report['zwift_invalid'] += 1
         except (ValueError, OSError):
             report['skipped'] += 1
+            report['zwift_invalid'] += 1
+    report['zwift_ready'] = len(zwift)
     if not zwift:
         return report
     rows = json.loads(run_cli(executable, 'activities', '--limit', str(limit)))
     cache = state / 'garmin'
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for aid in recent_indoor_ids(rows):
+    ids = recent_indoor_ids(rows)
+    report['garmin_list_checked'] = True
+    for aid in ids:
         try:
             marker = cache / (str(aid) + '.txt')
             if marker.exists():
@@ -159,6 +172,7 @@ def scan(executable, zwift_folder, state, limit=20):
                 report['skipped'] += 1
         except (ValueError, OSError, RuntimeError, zipfile.BadZipFile, subprocess.TimeoutExpired):
             report['errors'] += 1
+            report['garmin_errors'] += 1
     # Reject reuse of either source across multiple candidate pairs.
     pairs = report['matches']
     report['matches'] = [p for p in pairs

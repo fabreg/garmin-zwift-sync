@@ -23,7 +23,7 @@ python -m pip install garmin-fit-sdk
 python sdkcheck.py /path/to/garmin.fit /path/to/zwift.fit /path/to/merged.fit
 ```
 
-The independent decoder checks FIT integrity, selected native session and record fields, virtual totals, activity classification and GPS provenance. The command prints only pass/fail results, not coordinates or account/device identifiers. It complements (not replaces) raw developer-byte preservation checks. CI installs the SDK for a synthetic merge test. Real-file SDK validation and a fresh Garmin Connect import remain pending. A real Zwift original exposed a compatibility issue: the FIT protocol permits a zero optional 14-byte header CRC, but the Python SDK integrity method rejects it. The validator checks the original file length and final CRC before normalizing only a memory copy of such an input; all activity data bytes remain unchanged. Other invalid CRCs are rejected. Validation errors identify the source role.
+The independent decoder checks FIT integrity, selected native session and record fields, virtual totals, activity classification and GPS provenance. The command prints only pass/fail results, not coordinates or account/device identifiers. It complements (not replaces) raw developer-byte preservation checks. CI installs the SDK for a synthetic merge test. One real single-lap pair passed 28 SDK checks with no failures. A fresh Garmin Connect import and real multi-lap validation remain pending. A real Zwift original exposed a compatibility issue: the FIT protocol permits a zero optional 14-byte header CRC, but the Python SDK integrity method rejects it. The validator checks the original file length and final CRC before normalizing only a memory copy of such an input; all activity data bytes remain unchanged. Other invalid CRCs are rejected. Validation errors identify the source role.
 
 ### One-shot scheduled preparation (experimental)
 
@@ -40,7 +40,7 @@ For Linux scheduling, run the command under `flock` to avoid overlapping scans, 
 
 ### Optional Flask dashboard
 
-The dashboard reads only local SQLite job history. It does not start scans, contact accounts, upload FIT files or expose credentials, hashes or paths. It uses server-rendered HTML and local CSS, supports system dark mode and has no automatic polling.
+The dashboard reads local SQLite job history and a small atomic last-run JSON snapshot. It does not start scans, contact accounts, upload FIT files or expose credentials, hashes or paths. It uses server-rendered HTML and local CSS, supports system dark mode and has no automatic polling.
 
 On Linux/macOS, install the optional dependencies in a virtual environment and start a single worker bound to loopback:
 
@@ -52,7 +52,16 @@ gunicorn --workers 1 --bind 127.0.0.1:8080 'dashboard:create_app()'
 
 Open http://127.0.0.1:8080 locally. Port 8080 is an example; choose a free port. For remote use, keep loopback binding and use an authenticated SSH tunnel or an appropriately access-controlled private reverse proxy. The dashboard does not implement its own login; never expose it directly to the internet or an untrusted LAN. It is optional and may be stopped without affecting the CLI.
 
-The displayed counts refer to processing jobs, not distinct rides or remote sync status. Missing or unavailable database states are shown explicitly. Resource consumption on ARM64 has not yet been measured.
+The displayed counts refer to processing jobs, not distinct rides or remote sync status. Activity start is shown in UTC when recorded. Old jobs may have no date or SDK result. The last acquisition check records the Garmin list result and local Zwift inbox counts, not live service connectivity. Unstable files are counted separately. No remote upload is performed.
+
+To prepare or enrich an existing matched local job without any API request or notification, use:
+
+```bash
+python process_pending.py --local-pair /path/to/garmin.fit /path/to/zwift.fit \
+  --state-dir "$HOME/.local/share/garmin-zwift-sync" --validate-sdk
+```
+
+The optional flag requires the official SDK in the current environment. It records the actual independent validation outcome, including unavailable or failed, and exits nonzero for either. Without it, SDK validation remains unrecorded; no extra dependency is required. Existing prepared files are verified by hash and not regenerated. Local-pair mode does not update the last acquisition check. Missing or unavailable database states are shown explicitly. Resource consumption on ARM64 has not yet been measured.
 
 ### Optional Telegram notifications
 
@@ -106,14 +115,18 @@ The benchmark now accepts either argument order, identifying each source using t
 - [x] Add optional independent Garmin SDK checker and synthetic CI test
 - [x] SDK CI on synthetic input
 - [x] Restricted multi-lap implementation and synthetic regression tests (new CI pending)
-- [ ] Validate real output with the SDK and real multi-lap rides
+- [x] Single real pair validated with official SDK
+- [ ] Validate real multi-lap rides
 - [x] Initial synthetic inspection/matching tests
 - [x] Initial synthetic merge and developer-field tests
 - [ ] Expand regression coverage to other FIT profiles and devices
 - [x] Garmin Personal API download smoke test and initial read-only scanner
-- [ ] Validate Garmin scanner against live native activity metadata
+- [x] Initial real native indoor download and nonmatching ride rejection
+- [ ] Full live acquisition of a matching pair
 - [ ] Automate local Zwift file transfer
 - [x] Initial SQLite job state and one-shot local merge preparation
+- [x] Real local pair preparation and duplicate-job prevention confirmed
+- [x] Dashboard displayed real prepared job after restart
 - [x] Cheap timestamp-range filter before sensor matching; explicit ZIP download path
 - [ ] Optimize repeated parsing; validate scheduling, recovery and resource usage
 - [ ] Package for Linux, macOS and Raspberry Pi with Docker
