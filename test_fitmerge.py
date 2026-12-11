@@ -8,7 +8,7 @@ from fitmerge import merge
 from test_fitcheck import definition
 
 
-def fixture(virtual=False, shift=0, laps=1, truncated=False, developer=True):
+def fixture(virtual=False, shift=0, laps=1, truncated=False, developer=True, exact_laps=False, descent=20):
     rng = random.Random(7)
     body = definition(0, 0, [(0, 1, 0), (1, 2, 132)])
     body += b'\x00' + struct.pack('<BH', 4, 260 if virtual else 1)
@@ -37,10 +37,20 @@ def fixture(virtual=False, shift=0, laps=1, truncated=False, developer=True):
           (26, 2, 132)]
     body += definition(2, 18, sf) + b'\x02' + struct.pack(
         '<BBIIHHHBH', 2, 58 if virtual else 6, 150000, 14900,
-        1500, 30 if virtual else 65535, 20 if virtual else 65535,
+        1500, 30 if virtual else 65535, descent if virtual else 65535,
         0 if virtual else 33, laps)
-    for _ in range(laps):
-        body += definition(3, 19, [(9, 4, 134)]) + b'\x03' + struct.pack('<I',14900)
+    if exact_laps:
+        if laps != 2:
+            raise ValueError('fixture supports exactly two bounded laps')
+        body += definition(3,19,[(2,4,134),(253,4,134),(8,4,134),
+                                  (9,4,134),(15,1,2),(19,2,132)])
+        for first,last,hr,power in [(0,75,120,130),(75,149,140,170)]:
+            body += b'\x03' + struct.pack('<IIIIBH',1000000+first+shift,
+                                           1000000+last+shift,75000,
+                                           14900,hr,power)
+    else:
+        for _ in range(laps):
+            body += definition(3, 19, [(9, 4, 134)]) + b'\x03' + struct.pack('<I',14900)
     head = struct.pack('<BBHI4s',12,0x20,0,len(body),b'.FIT')
     raw = head + body
     return raw + struct.pack('<H',crc(raw))
@@ -86,12 +96,35 @@ class MergeTests(unittest.TestCase):
                 self.assertEqual(new.integer(31),10000)
             if old.definition.number == 19:
                 self.assertEqual(new.integer(39),58)
-                self.assertEqual(new.integer(27),10149)
-                self.assertEqual(new.integer(28),20149)
-                self.assertEqual(new.integer(29),10000)
-                self.assertEqual(new.integer(30),20000)
+                self.assertEqual(new.integer(5),10149)
+                self.assertEqual(new.integer(6),20149)
+                self.assertIsNone(new.raw(27))
 
-    def test_refuse_multiple_laps(self):
+    def test_two_exact_laps_preserve_metrics_and_distance(self):
+        a,b = fixture(laps=2,exact_laps=True),fixture(virtual=True,shift=3,descent=0)
+        out,report = merge(a,b,alignment(a,b))
+        self.assertEqual(report['garmin_laps'],2)
+        self.assertTrue(report['lap_elevation_reconciled'])
+        _, rows = decode(out)
+        laps = [m for m in rows if m.definition.number == 19]
+        self.assertEqual([m.integer(9) for m in laps],[7500,7400])
+        self.assertEqual([m.integer(21) for m in laps],[15,15])
+        self.assertEqual([m.integer(22) for m in laps],[0,0])
+        self.assertEqual([m.integer(15) for m in laps],[120,140])
+        self.assertEqual([m.integer(19) for m in laps],[130,170])
+        self.assertEqual(laps[0].integer(5),laps[1].integer(3))
+        self.assertEqual(laps[0].integer(6),laps[1].integer(4))
+
+    def test_two_laps_unreconciled_elevation_is_invalid(self):
+        a,b = fixture(laps=2,exact_laps=True),fixture(virtual=True)
+        out,report = merge(a,b,alignment(a,b))
+        self.assertFalse(report['lap_elevation_reconciled'])
+        _, rows = decode(out)
+        for lap in [m for m in rows if m.definition.number == 19]:
+            self.assertIsNone(lap.integer(21))
+            self.assertIsNone(lap.integer(22))
+
+    def test_refuse_missing_multi_lap_boundaries(self):
         a,b = fixture(laps=2),fixture(virtual=True)
         with self.assertRaises(ValueError):
             merge(a,b,alignment(a,b))
