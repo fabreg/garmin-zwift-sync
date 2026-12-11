@@ -87,3 +87,7 @@ launchctl bootout "gui/$(id -u)/io.github.fabreg.garmin-zwift-sync.transfer"
 ```
 
 The receiver can run its separate one-shot scanner after the copy. See [native setup](native-setup.md). This guide does not enable any scheduled jobs automatically.
+
+## Troubleshooting transfer failures
+
+On rsync failure, the report includes its numeric exit code. For local troubleshooting only, append `--diagnostics` to the sender command (or its launchd ProgramArguments) to print the original rsync stderr. It may contain private paths or hostnames: keep logs private, remove the option after diagnosis, and redact identifying information before sharing. This option does not change file selection, authentication, host verification or transfer behavior.
