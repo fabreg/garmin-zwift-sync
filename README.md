@@ -69,6 +69,17 @@ The full Zwift summary supplies virtual distance, ascent and descent. Only the r
 
 No account writes, automatic deletion or upload are included.
 
+### Independent validation (optional)
+
+Install the official Garmin FIT Python SDK in a development environment, not on the always-on server unless needed:
+
+```bash
+python -m pip install garmin-fit-sdk
+python sdkcheck.py /path/to/garmin.fit /path/to/zwift.fit /path/to/merged.fit
+```
+
+The independent decoder checks FIT integrity, selected native session and record fields, virtual totals, activity classification and GPS provenance. The command prints only pass/fail results, not coordinates or account/device identifiers. It complements (not replaces) raw developer-byte preservation checks. CI installs the SDK for a synthetic merge test. Real-file SDK validation and a fresh Garmin Connect import remain pending.
+
 ## Roadmap
 
 - [x] Manual proof of concept and initial Garmin Connect import
@@ -77,7 +88,8 @@ No account writes, automatic deletion or upload are included.
 - [x] Initial read-only FIT inspection and candidate matching CLI
 - [x] Experimental local merge with explicit field allowlist and raw byte checks
 - [x] Reproduce the first proof of concept with the actual local merge CLI
-- [ ] Validate actual output with a second decoder and new real rides; support multiple Garmin laps
+- [x] Add optional independent Garmin SDK checker and synthetic CI test
+- [ ] Verify SDK CI and validate real output with the SDK; support multiple Garmin laps
 - [x] Initial synthetic inspection/matching tests
 - [x] Initial synthetic merge and developer-field tests
 - [ ] Expand regression coverage to other FIT profiles and devices
