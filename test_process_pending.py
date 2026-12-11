@@ -50,6 +50,25 @@ class PendingTests(unittest.TestCase):
                 self.assertIn('activity_start_utc', data)
             self.assertFalse((root / 'last-run.json').exists())
 
+    def test_sdk_cache_checks_hashes_and_invalidates_on_version_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            g, z, report = self.make_pair(root)
+            with patch('process_pending.sdk_cache_token', return_value='v1'), patch(
+                    'process_pending.sdk_status', return_value='passed') as check:
+                self.assertEqual(process(report, root, validate_sdk=True)['prepared'], 1)
+                self.assertEqual(process(report, root, validate_sdk=True)['already_prepared'], 1)
+                self.assertEqual(check.call_count, 1)
+                process(report, root, validate_sdk=True, force_sdk=True)
+                self.assertEqual(check.call_count, 2)
+            with patch('process_pending.sdk_cache_token', return_value='v2'), patch(
+                    'process_pending.sdk_status', return_value='passed') as check:
+                process(report, root, validate_sdk=True)
+                self.assertEqual(check.call_count, 1)
+                g.write_bytes(b'changed')
+                self.assertEqual(process(report, root, validate_sdk=True)['errors'], 1)
+                self.assertEqual(check.call_count, 1)
+
     def test_last_run_contains_only_allowlisted_fields(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

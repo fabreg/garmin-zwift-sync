@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import tempfile
 import hashlib
+from importlib.metadata import version, PackageNotFoundError
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,17 @@ def activity_start(edge):
     session, records = edge
     stamp = session.get(2, records[0][253])
     return (datetime(1989, 12, 31, tzinfo=timezone.utc) + timedelta(seconds=stamp)).isoformat()
+
+
+def sdk_cache_token():
+    try:
+        sdk_version = version('garmin-fit-sdk')
+    except PackageNotFoundError:
+        return None
+    # Invalidate on a decoder version or validator implementation change.
+    return hashlib.sha256(sdk_version.encode() + b'\\0' +
+                          Path(__file__).with_name('sdkcheck.py').read_bytes() +
+                          Path(__file__).with_name('fitcheck.py').read_bytes()).hexdigest()
 
 
 def sdk_status(gp, zp, dest):
@@ -78,9 +90,10 @@ def local_pair(garmin, zwift, state):
     return {'matches': [{'garmin_sha256': gp.stem, 'zwift_sha256': zp.stem, **result}], 'errors': 0}
 
 
-def process(report, state, validate_sdk=False):
+def process(report, state, validate_sdk=False, force_sdk=False):
     counts = {'prepared': 0, 'already_prepared': 0, 'refused': 0, 'newly_refused': 0, 'errors': 0, 'sdk_failed': 0}
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    token = sdk_cache_token() if validate_sdk else None
     connection = sqlite3.connect(state / 'jobs.sqlite3', timeout=5)
     try:
         connection.execute('''CREATE TABLE IF NOT EXISTS jobs (
@@ -115,9 +128,15 @@ def process(report, state, validate_sdk=False):
                             if 'activity_start_utc' not in details or validate_sdk:
                                 checked_bytes(gp, g)
                                 checked_bytes(zp, z)
-                                details['activity_start_utc'] = activity_start(activity(gp))
+                                if 'activity_start_utc' not in details:
+                                    details['activity_start_utc'] = activity_start(activity(gp))
                                 if validate_sdk:
-                                    details['sdk_validation'] = sdk_status(gp, zp, dest)
+                                    reusable = (not force_sdk and token is not None
+                                                and details.get('sdk_validation') == 'passed'
+                                                and details.get('sdk_cache_token') == token)
+                                    if not reusable:
+                                        details['sdk_validation'] = sdk_status(gp, zp, dest)
+                                        details['sdk_cache_token'] = token
                                     if details['sdk_validation'] != 'passed':
                                         counts['sdk_failed'] += 1
                                 connection.execute('UPDATE jobs SET report=? WHERE garmin=? AND zwift=? AND version=?',
@@ -152,6 +171,7 @@ def process(report, state, validate_sdk=False):
                     continue
                 if validate_sdk:
                     details['sdk_validation'] = sdk_status(gp, zp, dest)
+                    details['sdk_cache_token'] = token
                     if details['sdk_validation'] != 'passed':
                         counts['sdk_failed'] += 1
                 connection.execute('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?)',
@@ -168,6 +188,7 @@ def main():
     source.add_argument('--zwift-dir', type=Path)
     source.add_argument('--local-pair', type=Path, nargs=2, metavar=('GARMIN', 'ZWIFT'))
     parser.add_argument('--validate-sdk', action='store_true', help='Run optional official SDK checks on matched outputs')
+    parser.add_argument('--revalidate-sdk', action='store_true', help='Force fresh SDK checks even on unchanged prepared files')
     parser.add_argument('--state-dir', type=Path, required=True)
     parser.add_argument('--gc-personal', default='gc-personal')
     parser.add_argument('--limit', type=int, default=20, choices=range(1, 101))
@@ -179,7 +200,8 @@ def main():
     try:
         report = (local_pair(*args.local_pair, args.state_dir) if args.local_pair else
                   scan(args.gc_personal, args.zwift_dir, args.state_dir, args.limit))
-        result = process(report, args.state_dir, validate_sdk=args.validate_sdk)
+        result = process(report, args.state_dir, validate_sdk=args.validate_sdk or args.revalidate_sdk,
+                         force_sdk=bool(args.local_pair or args.revalidate_sdk))
         failed = bool(report['errors'] or result['errors'] or result['newly_refused'] or result['sdk_failed'])
         if not args.local_pair:
             write_run_status(args.state_dir, report, 'issues' if failed else 'completed')

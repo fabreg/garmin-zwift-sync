@@ -80,12 +80,24 @@ class ScanTests(unittest.TestCase):
                 return b''
             with patch('sync_scan.run_cli', side_effect=cli) as call:
                 first = scan('fake', zwift, root / 'state')
-                second = scan('fake', zwift, root / 'state')
+                with patch('sync_scan.match', side_effect=AssertionError('unexpected repeat match')):
+                    second = scan('fake', zwift, root / 'state')
                 self.assertEqual(len(first['matches']), 1)
                 self.assertTrue(first['garmin_list_checked'])
                 self.assertEqual(first['zwift_ready'], 1)
                 self.assertEqual(first, second)
                 self.assertEqual(call.call_count, 3)
+                # A new potential match must be considered even with a cached result.
+                other = zwift / 'other.fit'
+                other.write_bytes(synthetic_fit(58, shift=4, gps=True))
+                os.utime(other, (1, 1))
+                self.assertEqual(scan('fake', zwift, root / 'state')['matches'], [])
+                # Cached source integrity is checked before cached results are reused.
+                original = next((root / 'state' / 'garmin').glob('*.fit'))
+                original.write_bytes(b'changed')
+                report = scan('fake', zwift, root / 'state')
+                self.assertEqual(report['matches'], [])
+                self.assertEqual(report['garmin_errors'], 1)
 
 
 if __name__ == '__main__':
