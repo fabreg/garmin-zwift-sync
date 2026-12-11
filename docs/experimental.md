@@ -78,7 +78,22 @@ With both original FITs accessible locally:
 python3 benchmark.py /path/to/garmin.fit /path/to/zwift.fit
 ```
 
-This reports wall time, process CPU time, peak RSS in MiB, architecture, Python version and input/output sizes. It runs a full merge in memory without saving an output, contacting external APIs or printing private activity metrics. Run on the Debian desktop first, then on Raspberry Pi before enabling scheduling. A benchmark of the isolated merge does not measure acquisition or dashboard costs; use the native setup guide for full-run measurement. No real device benchmark has yet been performed.
+This reports wall time, process CPU time, peak RSS in MiB, architecture, Python version and input/output sizes. It runs a full merge in memory without saving an output, contacting external APIs or printing private activity metrics. Run on the Debian desktop first, then on Raspberry Pi before enabling scheduling. A benchmark of the isolated merge does not measure acquisition or dashboard costs; use the native setup guide for full-run measurement. ### First measured result (2026-12-11)
+
+User-reported benchmark on Debian x86_64, Python 3.13.5, using two original FITs from the same roughly 95-minute indoor ride. Tested the local merge implementation before automatic source-order detection was added.
+
+| Measurement | Result |
+| --- | ---: |
+| Garmin input | 305540 bytes |
+| Zwift input | 619849 bytes |
+| Merged output | 396990 bytes |
+| Wall time | 1.783 s |
+| Process CPU time | 1.783 s |
+| Peak RSS | 56.73 MiB |
+
+This single desktop run meets the provisional 100 MiB merge-only target. It is not an ARM64 benchmark or an end-to-end acquisition/dashboard measurement. Repeat with the current version and representative rides before making broader claims.
+
+The benchmark now accepts either argument order, identifying each source using the FIT manufacturer and cycling classification. This change is covered by new synthetic tests; the above timing predates it.
 
 ## Roadmap
 
