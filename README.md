@@ -15,6 +15,12 @@ Combine two recordings of the same indoor cycling session into a single FIT acti
 
 See [architecture and resource targets](docs/architecture.md). These are project goals, not measured performance claims.
 
+## Dashboard preview
+
+Optional Flask dashboard in dark mode, before the first local processing run.
+
+![Garmin Zwift Sync dashboard in dark mode](docs/assets/dashboard-dark.webp)
+
 ## Why?
 
 When riding indoors with a Garmin cycling computer and Zwift, each application records different aspects of the same ride:
