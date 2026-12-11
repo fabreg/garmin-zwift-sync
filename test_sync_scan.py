@@ -1,0 +1,74 @@
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from sync_scan import extract_fit, recent_indoor_ids, scan, store_original
+from test_fitcheck import synthetic_fit
+
+
+def zipped(data, name='ride.fit', extra=False):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+        archive.writestr(name, data)
+        if extra:
+            archive.writestr('other.fit', data)
+    return buffer.getvalue()
+
+
+class ScanTests(unittest.TestCase):
+    def test_strict_filter(self):
+        rows = [{'activityId': 1, 'activityType': {'typeKey': 'indoor_cycling'}},
+                {'activityId': 2, 'activityType': {'typeKey': 'cycling'}},
+                {'activityId': 3, 'activityType': {'typeKey': 'virtual_ride'}},
+                {'activityId': True, 'activityType': {'typeKey': 'indoor_cycling'}}]
+        self.assertEqual(recent_indoor_ids(rows), [1])
+
+    def test_reject_unknown_list_shape(self):
+        with self.assertRaises(ValueError):
+            recent_indoor_ids({'activities': []})
+
+    def test_zip_no_path_extraction(self):
+        data = synthetic_fit()
+        self.assertEqual(extract_fit(zipped(data, '../../ride.fit')), data)
+
+    def test_zip_ambiguous(self):
+        with self.assertRaises(ValueError):
+            extract_fit(zipped(synthetic_fit(), extra=True))
+
+    def test_backup_idempotent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = synthetic_fit()
+            path = store_original(Path(folder), data)
+            self.assertEqual(store_original(Path(folder), data), path)
+            self.assertEqual(path.read_bytes(), data)
+
+    def test_scan_download_once_and_match(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            zwift = root / 'inbox'
+            zwift.mkdir()
+            path = zwift / 'ride.fit'
+            path.write_bytes(synthetic_fit(58, shift=3, gps=True))
+            os.utime(path, (1, 1))
+            rows = [{'activityId': 10, 'activityType': {'typeKey': 'indoor_cycling'}},
+                    {'activityId': 11, 'activityType': {'typeKey': 'cycling'}}]
+            def cli(exe, *args):
+                if args[0] == 'activities':
+                    return json.dumps(rows).encode()
+                self.assertEqual(args, ('activity-download', '10', '-o', '-'))
+                return zipped(synthetic_fit())
+            with patch('sync_scan.run_cli', side_effect=cli) as call:
+                first = scan('fake', zwift, root / 'state')
+                second = scan('fake', zwift, root / 'state')
+                self.assertEqual(len(first['matches']), 1)
+                self.assertEqual(first, second)
+                self.assertEqual(call.call_count, 3)
+
+
+if __name__ == '__main__':
+    unittest.main()
