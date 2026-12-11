@@ -14,7 +14,17 @@ Official references:
 - https://developer.garmin.com/gc-developer-program/personal/personal-faq
 - https://developer.garmin.com/gc-developer-program/personal/swagger-docs/
 
-The documented activity endpoints include GET /activitylist-service/activities/search/activities and GET /download-service/files/activity/{activityId}. The service is pull-only and cannot replace activities. Live authentication and downloads have not been tested yet.
+The documented activity endpoints include GET /activitylist-service/activities/search/activities and GET /download-service/files/activity/{activityId}. The service is pull-only and cannot replace activities. Initial live authentication and download were successfully tested on Debian using the Garmin personal API CLI. Listing activities and downloading a previously imported merged activity succeeded. The response was a ZIP archive with one FIT entry. Byte-for-byte equality with the imported file and recovery of a fresh native Edge FIT remain unverified.
+
+Example (after local authentication):
+
+```bash
+gc-personal activities --limit 5
+gc-personal activity-download ACTIVITY_ID -o test.zip
+unzip -l test.zip
+```
+
+Keep downloaded archives and FITs outside the public repository.
 
 Manual fallback: open the activity in Garmin Connect web and select Export Original from the settings menu. Extract the FIT from the ZIP if necessary.
 
@@ -29,6 +39,7 @@ An initial automated workflow can watch a local folder shared from the Mac to th
 ## Next steps
 
 - Test the Garmin personal API against a fresh original activity.
-- Determine the exact download response format and compare the FIT to the device original.
+- [x] Confirm ZIP response containing a FIT entry for one imported activity.
+- Compare downloaded FIT bytes with the uploaded merged FIT, then compare a fresh native Edge export with the device original.
 - Test local Zwift file transfer and completion detection.
 - Keep remote modifications out of scope until separate validation.
