@@ -80,6 +80,19 @@ python sdkcheck.py /path/to/garmin.fit /path/to/zwift.fit /path/to/merged.fit
 
 The independent decoder checks FIT integrity, selected native session and record fields, virtual totals, activity classification and GPS provenance. The command prints only pass/fail results, not coordinates or account/device identifiers. It complements (not replaces) raw developer-byte preservation checks. CI installs the SDK for a synthetic merge test. Real-file SDK validation and a fresh Garmin Connect import remain pending.
 
+### One-shot scheduled preparation (experimental)
+
+```bash
+umask 077
+python process_pending.py --zwift-dir "$HOME/zwift-inbox" \
+  --state-dir "$HOME/.local/share/garmin-zwift-sync" \
+  --gc-personal "$HOME/garmin-test/.venv/bin/gc-personal"
+```
+
+This command scans, prepares unambiguous local pairs and exits. SQLite records results per pair of source hashes and engine version, so completed and refused merges are not repeated. The original FITs and output are content-addressed and verified. A prepared output is not an uploaded or independently SDK-validated activity. It still requires review. The scanner itself currently rechecks local files and candidates, so its scan overhead remains to be optimized.
+
+For Linux scheduling, run the command under `flock` to avoid overlapping scans, initially every five minutes. Do not enable a cron job before validating the real Garmin metadata and local Zwift inbox. No web server or persistent worker is required.
+
 ## Roadmap
 
 - [x] Manual proof of concept and initial Garmin Connect import
@@ -96,7 +109,8 @@ The independent decoder checks FIT integrity, selected native session and record
 - [x] Garmin Personal API download smoke test and initial read-only scanner
 - [ ] Validate Garmin scanner against live native activity metadata
 - [ ] Automate local Zwift file transfer
-- [ ] Add dry-run, local backup, duplicate detection and recovery workflow
+- [x] Initial SQLite job state and one-shot local merge preparation
+- [ ] Optimize repeated scans; validate scheduling, recovery and resource usage
 - [ ] Package for Linux, macOS and Raspberry Pi with Docker
 - [ ] Optional dashboard and notifications
 
