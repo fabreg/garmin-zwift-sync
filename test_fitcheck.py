@@ -38,6 +38,22 @@ class FitCheckTests(unittest.TestCase):
             self.assertEqual(b.read_bytes(), right)
             return result
 
+    def test_crc_matches_reference(self):
+        def slow(data):
+            value = 0
+            for byte in data:
+                value ^= byte
+                for _ in range(8):
+                    value = (value >> 1) ^ (0xA001 if value & 1 else 0)
+            return value
+        rng = random.Random(42)
+        self.assertEqual(crc(b'123456789'), 0xbb3d)
+        for data in (b'', bytes(range(256)), rng.randbytes(65536),
+                     synthetic_fit(58, gps=True)):
+            self.assertEqual(crc(data), slow(data))
+            self.assertEqual(crc(bytearray(data)), slow(data))
+            self.assertEqual(crc(memoryview(data)), slow(data))
+
     def test_exact_shift(self):
         result = self.pair(synthetic_fit(), synthetic_fit(58, shift=3, gps=True))
         self.assertTrue(result['candidate'])

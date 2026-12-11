@@ -10,7 +10,7 @@ import tempfile
 import time
 import zipfile
 
-from fitcheck import activity, match, read_fit
+from fitcheck import activity, activity_rows, match, read_fit
 
 MAX_FIT = 32 * 1024 * 1024
 
@@ -116,13 +116,12 @@ def scan(executable, zwift_folder, state, limit=20):
             if (first.st_size, first.st_mtime_ns) != (second.st_size, second.st_mtime_ns):
                 report['zwift_waiting'] += 1
                 continue
-            original = store_original(state / 'zwift', data) if read_fit(data) else None
-            if original is not None:
-                parsed = activity(original)
-                if parsed[0].get(6) == 58:
-                    zwift[original.stem] = parsed
-                else:
-                    report['zwift_invalid'] += 1
+            parsed = activity_rows(read_fit(data))
+            if parsed[0].get(6) == 58:
+                original = store_original(state / 'zwift', data)
+                zwift[original.stem] = parsed
+            else:
+                report['zwift_invalid'] += 1
         except (ValueError, OSError):
             report['skipped'] += 1
             report['zwift_invalid'] += 1
