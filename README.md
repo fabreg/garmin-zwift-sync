@@ -43,6 +43,18 @@ python -m unittest -v
 
 The command checks file integrity and reports activity summaries and a candidate time alignment based on overlapping power and cadence samples. It does not write or merge files or contact either service. Exit code 0 means the candidate passed the provisional matching thresholds; code 2 means validation failed or the match is uncertain. Only a restricted FIT subset is supported (single-session cycling, uncompressed timestamps). The threshold values are provisional, not validated across devices.
 
+### Experimental read-only automation
+
+With the official Garmin CLI installed and authenticated locally, run:
+
+```bash
+python sync_scan.py --zwift-dir "$HOME/zwift-inbox" \
+  --state-dir "$HOME/.local/share/garmin-zwift-sync" \
+  --gc-personal "$HOME/garmin-test/.venv/bin/gc-personal"
+```
+
+The scanner reads completed local Zwift FITs, requests a bounded list of recent Garmin activities, downloads only activities whose metadata identifies them as indoor cycling, and verifies the FIT classification before matching. It caches downloaded files by SHA-256, preserves originals, and reports only unambiguous one-to-one candidates. It does not merge or upload anything. The current Garmin list schema and type filter must be validated on a real native indoor activity; the tests use synthetic responses. Re-running scans is safe for originals; serialize runs to avoid cache races. Keep the state directory and scan output private.
+
 For supported export options and the official Garmin Personal API, see [FIT downloads](docs/downloads.md).
 
 ## Roadmap
@@ -54,7 +66,9 @@ For supported export options and the official Garmin Personal API, see [FIT down
 - [ ] Implement actual merge and output validation
 - [x] Initial synthetic inspection/matching tests
 - [ ] Expand regression tests to cover merge and developer-field preservation
-- [ ] Investigate authorized FIT retrieval from Garmin Connect and Zwift
+- [x] Garmin Personal API download smoke test and initial read-only scanner
+- [ ] Validate Garmin scanner against live native activity metadata
+- [ ] Automate local Zwift file transfer
 - [ ] Add dry-run, local backup, duplicate detection and recovery workflow
 - [ ] Package for Linux, macOS and Raspberry Pi with Docker
 - [ ] Optional dashboard and notifications
