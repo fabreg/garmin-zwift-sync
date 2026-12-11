@@ -1,9 +1,11 @@
+import json
+import sqlite3
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from process_pending import process
+from process_pending import process, local_pair, write_run_status
 from sync_scan import store_original
 from test_fitmerge import fixture
 
@@ -26,6 +28,37 @@ class PendingTests(unittest.TestCase):
             self.assertEqual(g.read_bytes(), a)
             self.assertEqual(z.read_bytes(), b)
             self.assertEqual(len(list((root / 'output').glob('*.fit'))), 1)
+
+    def test_local_pair_enriches_existing_job_without_rem_merge(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            g, z, report = self.make_pair(root)
+            self.assertEqual(process(report, root)['prepared'], 1)
+            with sqlite3.connect(root / 'jobs.sqlite3') as conn:
+                data = json.loads(conn.execute('SELECT report FROM jobs').fetchone()[0])
+                self.assertIn('activity_start_utc', data)
+                data.pop('activity_start_utc')
+                conn.execute('UPDATE jobs SET report=?', (json.dumps(data),))
+            with patch('process_pending.merge', side_effect=AssertionError('unexpected merge')), patch('process_pending.sdk_status', return_value='passed'):
+                result = process(local_pair(g, z, root), root, validate_sdk=True)
+            self.assertEqual(result['already_prepared'], 1)
+            with sqlite3.connect(root / 'jobs.sqlite3') as conn:
+                rows = conn.execute('SELECT report FROM jobs').fetchall()
+                self.assertEqual(len(rows), 1)
+                data = json.loads(rows[0][0])
+                self.assertEqual(data['sdk_validation'], 'passed')
+                self.assertIn('activity_start_utc', data)
+            self.assertFalse((root / 'last-run.json').exists())
+
+    def test_last_run_contains_only_allowlisted_fields(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            write_run_status(root, {'zwift_ready': 1, 'garmin_list_checked': True,
+                                    'matches': ['private']}, 'completed')
+            data = json.loads((root / 'last-run.json').read_text())
+            self.assertEqual(data['zwift_ready'], 1)
+            self.assertNotIn('matches', data)
+            self.assertEqual(data['outcome'], 'completed')
 
     def test_refused_pair_not_repeated(self):
         with tempfile.TemporaryDirectory() as folder:

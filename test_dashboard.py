@@ -41,11 +41,28 @@ class DashboardTests(unittest.TestCase):
         self.assertIn(b'238 m', response.data)
         self.assertIn(b'97.8%', response.data)
         self.assertIn(b'Refused', response.data)
+        self.assertIn(b'SDK not recorded', response.data)
+        self.assertIn(b'Not uploaded', response.data)
         self.assertNotIn(b'private-', response.data)
         self.assertEqual(response.headers['Cache-Control'], 'no-store')
         self.assertIn("default-src 'none'", response.headers['Content-Security-Policy'])
         self.assertEqual(db.read_bytes(), before)
         self.assertEqual(self.client.post('/').status_code, 405)
+
+    def test_last_scan_is_read_only_and_not_live(self):
+        status = self.root / 'last-run.json'
+        status.write_text(json.dumps({'completed_at': '2026-01-02T03:04:00+00:00',
+                                      'outcome': 'completed', 'garmin_list_checked': True,
+                                      'zwift_ready': 1, 'zwift_waiting': 2, 'zwift_invalid': 0,
+                                      'downloaded_or_cached': 1, 'private': 'secret'}))
+        before = status.read_bytes()
+        response = self.client.get('/')
+        self.assertIn(b'2026-01-02 03:04 UTC', response.data)
+        self.assertIn(b'List retrieved', response.data)
+        self.assertIn(b'2 waiting', response.data)
+        self.assertNotIn(b'secret', response.data)
+        self.assertEqual(status.read_bytes(), before)
+        self.assertFalse((self.root / 'jobs.sqlite3').exists())
 
     def test_corrupt_state_is_generic_error(self):
         (self.root / 'jobs.sqlite3').write_bytes(b'broken')

@@ -53,6 +53,15 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(store_original(Path(folder), data), path)
             self.assertEqual(path.read_bytes(), data)
 
+    def test_recent_inbox_file_waits_without_api_call(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'ride.fit').write_bytes(synthetic_fit(58, shift=3, gps=True))
+            with patch('sync_scan.run_cli', side_effect=AssertionError('unexpected API call')):
+                report = scan('fake', root, root / 'state')
+            self.assertEqual(report['zwift_waiting'], 1)
+            self.assertFalse(report['garmin_list_checked'])
+
     def test_scan_download_once_and_match(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -73,6 +82,8 @@ class ScanTests(unittest.TestCase):
                 first = scan('fake', zwift, root / 'state')
                 second = scan('fake', zwift, root / 'state')
                 self.assertEqual(len(first['matches']), 1)
+                self.assertTrue(first['garmin_list_checked'])
+                self.assertEqual(first['zwift_ready'], 1)
                 self.assertEqual(first, second)
                 self.assertEqual(call.call_count, 3)
 

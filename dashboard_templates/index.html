@@ -29,6 +29,19 @@
         <p>Check database permissions or retry after processing completes.</p>
       {% endif %}
     </section>
+    <section class="history operations" aria-label="Last scan">
+      <h2>Last acquisition check</h2>
+      {% if run %}
+        <p class="muted small">{{ run.completed_at }} · {{ {'completed': 'Completed', 'issues': 'Completed with issues', 'failed': 'Failed'}[run.outcome] }}</p>
+        <div class="stats sources">
+          <article><span>Garmin Personal API</span><strong>{{ run.garmin }}</strong><p class="muted small">{{ run.cached if run.cached is not none else '—' }} indoor FITs retrieved or cached</p></article>
+          <article><span>Zwift local inbox</span><strong>{{ run.ready if run.ready is not none else '—' }} ready</strong><p class="muted small">{{ run.waiting if run.waiting is not none else '—' }} waiting · {{ run.invalid if run.invalid is not none else '—' }} invalid</p></article>
+        </div>
+      {% else %}
+        <p class="muted">No recorded acquisition check yet.</p>
+      {% endif %}
+      <p class="muted small">Last recorded result only; not live connectivity. Zwift is a local inbox, not an API connection.</p>
+    </section>
     {% if counts is not none %}
     <section class="stats" aria-label="Job totals">
       <article><span>Prepared locally</span><strong>{{ counts.prepared }}</strong></article>
@@ -43,15 +56,18 @@
       {% if rows %}
       <div class="table-wrap">
       <table>
-        <thead><tr><th scope="col">Status</th><th scope="col">Distance</th><th scope="col">Ascent</th><th scope="col">Duration</th><th scope="col">GPS coverage</th><th scope="col">Engine</th></tr></thead>
+        <thead><tr><th scope="col">Activity start (UTC)</th><th scope="col">Status</th><th scope="col">Distance</th><th scope="col">Ascent</th><th scope="col">Duration</th><th scope="col">GPS coverage</th><th scope="col">FIT validation</th><th scope="col">Remote sync</th><th scope="col">Engine</th></tr></thead>
         <tbody>
         {% for row in rows %}
           <tr>
+            <td>{{ row.activity_start or '—' }}</td>
             <td><span class="status {{ row.status }}">{{ {'prepared': 'Prepared', 'refused': 'Refused', 'unknown': 'Unknown'}[row.status] }}</span></td>
             <td>{{ '%.2f km'|format(row.distance) if row.distance is not none else '—' }}</td>
             <td>{{ '%.0f m'|format(row.ascent) if row.ascent is not none else '—' }}</td>
             <td>{{ '%.1f min'|format(row.duration / 60) if row.duration is not none else '—' }}</td>
             <td>{{ '%.1f%%'|format(row.coverage * 100) if row.coverage is not none else '—' }}</td>
+            <td>{% if row.status == 'prepared' %}Merge passed · {{ row.sdk }}{% else %}Not prepared{% endif %}</td>
+            <td>Not uploaded</td>
             <td>{{ row.version }}</td>
           </tr>
         {% endfor %}
