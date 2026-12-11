@@ -4,12 +4,14 @@ import io
 import os
 from pathlib import Path
 import tempfile
+import struct
 import time
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from test_fitcheck import synthetic_fit
+from test_fitcheck import synthetic_fit, definition
+from fitcheck import crc
 from transfer_zwift import destination, transfer
 
 
@@ -38,8 +40,17 @@ class TransferTests(unittest.TestCase):
             report = transfer(self.root)
         run.assert_not_called()
         self.assertEqual(report, dict(ready=1, waiting=1, invalid=2,
-                                      older=1, duplicate=1, transfer='dry_run'))
+                                      older=1, duplicate=1, empty=0, transfer='dry_run'))
         self.assertEqual(original.read_bytes(), self.data)
+
+    def test_empty_valid_session_is_not_transferred(self):
+        payload = definition(0, 18, [(5, 1, 0), (6, 1, 0)]) + bytes([0, 2, 58])
+        data = struct.pack('<BBHI4s', 12, 0x20, 0, len(payload), b'.FIT') + payload
+        self.put('empty.fit', data + struct.pack('<H', crc(data)))
+        self.put('corrupt.fit', b'incomplete')
+        self.put('ride.fit', self.data)
+        report = transfer(self.root)
+        self.assertEqual((report['empty'], report['invalid'], report['ready']), (1, 1, 1))
 
     def test_live_recording_is_never_transferred_even_if_valid_and_old(self):
         self.put('inProgressActivity.fit', self.data, 3600)

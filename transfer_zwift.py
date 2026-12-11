@@ -29,7 +29,7 @@ def destination(value):
 
 def stage(source, staging, days, now=None):
     now = time.time() if now is None else now
-    counts = dict(ready=0, waiting=0, invalid=0, older=0, duplicate=0)
+    counts = dict(ready=0, waiting=0, invalid=0, older=0, duplicate=0, empty=0)
     for path in sorted(source.glob('*.fit')):
         # Zwift's live recording can be older than the stability threshold.
         if path.name.casefold() == 'inprogressactivity.fit':
@@ -65,6 +65,10 @@ def stage(source, staging, days, now=None):
             sessions = [fields for number, fields in rows if number == 18]
             if len(sessions) != 1 or sessions[0].get(5) != 2 or sessions[0].get(6) != 58:
                 counts['invalid'] += 1
+                continue
+            # A valid session header alone does not establish a recorded ride.
+            if not any(n == 20 and 253 in v for n, v in rows):
+                counts['empty'] += 1
                 continue
             target = staging / (hashlib.sha256(data).hexdigest() + '.fit')
             if target.exists():
