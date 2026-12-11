@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -79,7 +80,7 @@ def stage(source, staging, days, now=None):
     return counts
 
 
-def transfer(source, remote=None, days=2, send=False):
+def transfer(source, remote=None, days=2, send=False, diagnostics=False):
     if not source.is_dir():
         raise ValueError('Source directory unavailable')
     if not 1 <= days <= 365:
@@ -100,7 +101,12 @@ def transfer(source, remote=None, days=2, send=False):
         result = subprocess.run(
             ['rsync', '-rp', '--ignore-existing', '-e', SSH, folder + '/', remote],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300, check=False)
-        return {**counts, 'transfer': 'completed' if result.returncode == 0 else 'failed'}
+        if result.returncode:
+            if diagnostics:
+                # Explicit local troubleshooting only; stderr may contain private paths.
+                print(result.stderr.decode('utf-8', errors='replace'), file=sys.stderr, end='')
+            return {**counts, 'transfer': 'failed', 'rsync_exit_code': result.returncode}
+        return {**counts, 'transfer': 'completed'}
 
 
 def main():
@@ -109,12 +115,13 @@ def main():
     parser.add_argument('--destination', type=destination)
     parser.add_argument('--days', type=int, default=2, choices=range(1, 366), metavar='DAYS')
     parser.add_argument('--send', action='store_true', help='Actually transfer; default is offline dry run')
+    parser.add_argument('--diagnostics', action='store_true', help='Print rsync stderr on failure; local private troubleshooting only')
     args = parser.parse_args()
     if args.send and not args.destination:
         parser.error('--send requires --destination')
     os.umask(0o077)
     try:
-        report = transfer(args.source, args.destination, args.days, args.send)
+        report = transfer(args.source, args.destination, args.days, args.send, args.diagnostics)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         parser.exit(2, 'Transfer failed; check local source and SSH/rsync configuration privately\n')
     print(json.dumps(report, indent=2))

@@ -1,4 +1,6 @@
 import argparse
+from contextlib import redirect_stderr
+import io
 import os
 from pathlib import Path
 import tempfile
@@ -68,8 +70,15 @@ class TransferTests(unittest.TestCase):
 
     def test_failed_transfer_is_not_success(self):
         self.put('ride.fit', self.data)
-        with patch('transfer_zwift.subprocess.run', return_value=SimpleNamespace(returncode=23)):
-            self.assertEqual(transfer(self.root, 'user@server:inbox/', send=True)['transfer'], 'failed')
+        result = SimpleNamespace(returncode=23, stderr=b'private path\n')
+        output = io.StringIO()
+        with patch('transfer_zwift.subprocess.run', return_value=result), redirect_stderr(output):
+            report = transfer(self.root, 'user@server:inbox/', send=True)
+            self.assertEqual(report['transfer'], 'failed')
+            self.assertEqual(report['rsync_exit_code'], 23)
+            self.assertEqual(output.getvalue(), '')
+            transfer(self.root, 'user@server:inbox/', send=True, diagnostics=True)
+            self.assertEqual(output.getvalue(), 'private path\n')
 
     def test_empty_inbox_does_not_connect(self):
         with patch('transfer_zwift.subprocess.run') as run:
