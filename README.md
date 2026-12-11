@@ -2,7 +2,7 @@
 
 Combine two recordings of the same indoor cycling session into a single FIT activity, retaining native Garmin training metrics and adding the virtual route recorded by Zwift.
 
-**Status: experimental proof of concept. No downloadable release or automated account synchronization yet.**
+**Status: experimental proof of concept. The initial read-only inspection CLI is available; automated merging and account synchronization are not implemented yet.**
 
 ## Why?
 
@@ -32,13 +32,28 @@ This is evidence from **one ride**, not proof of reliable challenge eligibility,
 
 Initial test environment: Edge 840, Venu 4, KICKR CORE 2, Zwift on macOS and Garmin Connect. Dual ANT+/Bluetooth heart-rate broadcasting remains to be tested in this setup.
 
+## Try the local inspection CLI
+
+Requires Python 3.10+ and no third-party dependencies.
+
+```bash
+python fitcheck.py /path/to/garmin.fit /path/to/zwift.fit
+python -m unittest -v
+```
+
+The command checks file integrity and reports activity summaries and a candidate time alignment based on overlapping power and cadence samples. It does not write or merge files or contact either service. Exit code 0 means the candidate passed the provisional matching thresholds; code 2 means validation failed or the match is uncertain. Only a restricted FIT subset is supported (single-session cycling, uncompressed timestamps). The threshold values are provisional, not validated across devices.
+
+For supported export options and the official Garmin Personal API, see [FIT downloads](docs/downloads.md).
+
 ## Roadmap
 
 - [x] Manual proof of concept and initial Garmin Connect import
 - [ ] Verify post-sync activity count and aggregate training load
 - [ ] Repeat controlled indoor ride and test dual heart-rate broadcast
-- [ ] Implement local FIT inspection, matching, merge and validation CLI
-- [ ] Add synthetic fixtures and automated regression tests
+- [x] Initial read-only FIT inspection and candidate matching CLI
+- [ ] Implement actual merge and output validation
+- [x] Initial synthetic inspection/matching tests
+- [ ] Expand regression tests to cover merge and developer-field preservation
 - [ ] Investigate authorized FIT retrieval from Garmin Connect and Zwift
 - [ ] Add dry-run, local backup, duplicate detection and recovery workflow
 - [ ] Package for Linux, macOS and Raspberry Pi with Docker
