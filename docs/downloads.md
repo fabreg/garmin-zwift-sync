@@ -14,7 +14,7 @@ Official references:
 - https://developer.garmin.com/gc-developer-program/personal/personal-faq
 - https://developer.garmin.com/gc-developer-program/personal/swagger-docs/
 
-The documented activity endpoints include GET /activitylist-service/activities/search/activities and GET /download-service/files/activity/{activityId}. The service is pull-only and cannot replace activities. Initial live authentication and download were successfully tested on Debian using the Garmin personal API CLI. Listing activities and downloading a previously imported merged activity succeeded. The response was a ZIP archive with one FIT entry. Byte-for-byte equality with the imported file and recovery of a fresh native Edge FIT remain unverified.
+The documented activity endpoints include GET /activitylist-service/activities/search/activities and GET /download-service/files/activity/{activityId}. The service is pull-only and cannot replace activities. Initial live authentication and download were successfully tested on Debian using the Garmin personal API CLI. Listing activities and downloading a previously imported merged activity succeeded. The response was a ZIP archive with one FIT entry. The extracted FIT and the local pre-upload merged FIT had identical file sizes and SHA-256 digests, confirming byte-for-byte preservation for this single imported activity. Recovery of a fresh native Edge FIT remains unverified.
 
 Example (after local authentication):
 
@@ -40,6 +40,7 @@ An initial automated workflow can watch a local folder shared from the Mac to th
 
 - Test the Garmin personal API against a fresh original activity.
 - [x] Confirm ZIP response containing a FIT entry for one imported activity.
-- Compare downloaded FIT bytes with the uploaded merged FIT, then compare a fresh native Edge export with the device original.
+- [x] Compare downloaded FIT bytes with the uploaded merged FIT using SHA-256.
+- Compare a fresh native Edge export with the device original.
 - Test local Zwift file transfer and completion detection.
 - Keep remote modifications out of scope until separate validation.
