@@ -2,7 +2,7 @@
 
 Combine two recordings of the same indoor cycling session into a single FIT activity, retaining native Garmin training metrics and adding the virtual route recorded by Zwift.
 
-**Status: experimental proof of concept. The initial read-only inspection CLI is available; automated merging and account synchronization are not implemented yet.**
+**Status: experimental proof of concept. The read-only scanner and experimental local merge CLI are available on this branch. Automated account synchronization is not implemented.**
 
 ## Why?
 
@@ -57,15 +57,29 @@ The scanner reads completed local Zwift FITs, requests a bounded list of recent 
 
 For supported export options and the official Garmin Personal API, see [FIT downloads](docs/downloads.md).
 
+## Experimental local merge
+
+```bash
+python fitmerge.py /path/to/garmin.fit /path/to/zwift.fit --output /private/path/merged.fit
+```
+
+This first implementation supports one Garmin cycling session with a single lap and uncompressed timestamps, paired with a Zwift virtual cycling activity. It checks manufacturer, activity classification, overlap, sensor alignment and virtual distance endpoints. It preserves original message order, native fields outside the explicit virtual-route update allowlist, and raw developer payloads. The output is a new file, never an overwrite.
+
+The full Zwift summary supplies virtual distance, ascent and descent. Only the recorded overlapping route samples are copied; missing route samples are marked invalid, never invented. The Garmin timer duration and physiological metrics remain unchanged. The JSON report records overlap, distance endpoints, time differences and limitations. Other original native fields (including developer fields) may still describe trainer rather than virtual distance. This is intentionally experimental: the output needs an independent FIT decoder check and a fresh Garmin Connect import test before unattended use. Multi-lap Garmin rides, compressed timestamps and unusual routes are rejected for now.
+
+No account writes, automatic deletion or upload are included.
+
 ## Roadmap
 
 - [x] Manual proof of concept and initial Garmin Connect import
 - [ ] Verify post-sync activity count and aggregate training load
 - [ ] Repeat controlled indoor ride and test dual heart-rate broadcast
 - [x] Initial read-only FIT inspection and candidate matching CLI
-- [ ] Implement actual merge and output validation
+- [x] Experimental local merge with explicit field allowlist and raw byte checks
+- [ ] Validate actual output with a second decoder and real rides; support multiple Garmin laps
 - [x] Initial synthetic inspection/matching tests
-- [ ] Expand regression tests to cover merge and developer-field preservation
+- [x] Initial synthetic merge and developer-field tests
+- [ ] Expand regression coverage to other FIT profiles and devices
 - [x] Garmin Personal API download smoke test and initial read-only scanner
 - [ ] Validate Garmin scanner against live native activity metadata
 - [ ] Automate local Zwift file transfer
