@@ -101,18 +101,21 @@ def merge(edge_bytes, zwift_bytes, alignment):
         return {avg_field: field(U16, avg_speed if avg_speed < 65535 else None),
                 max_field: field(U16, max_speed if max_speed < 65535 else None),
                 enhanced_avg: field(U32, avg_speed), enhanced_max: field(U32, max_speed)}
+    bounds = (max(v[0] for v in positions), max(v[1] for v in positions),
+              min(v[0] for v in positions), min(v[1] for v in positions))
     session_updates = {6: field(ENUM, 58), 9: field(U32, distance),
                        22: field(U16, ascent), 23: field(U16, descent),
                        3: field(S32, start[0]), 4: field(S32, start[1]),
-                       29: field(S32, max(v[0] for v in positions)),
-                       30: field(S32, max(v[1] for v in positions)),
-                       31: field(S32, min(v[0] for v in positions)),
-                       32: field(S32, min(v[1] for v in positions)),
+                       29: field(S32, bounds[0]), 30: field(S32, bounds[1]),
+                       31: field(S32, bounds[2]), 32: field(S32, bounds[3]),
+                       38: field(S32, end[0]), 39: field(S32, end[1]),
                        **speeds(14, 15, 124, 125)}
     lap_updates = {39: field(ENUM, 58), 9: field(U32, distance),
                    21: field(U16, ascent), 22: field(U16, descent),
                    3: field(S32, start[0]), 4: field(S32, start[1]),
                    5: field(S32, end[0]), 6: field(S32, end[1]),
+                   27: field(S32, bounds[0]), 28: field(S32, bounds[1]),
+                   29: field(S32, bounds[2]), 30: field(S32, bounds[3]),
                    **speeds(13, 14, 110, 111)}
     output = []
     changes = []
