@@ -13,7 +13,7 @@ from sync_scan import scan, store_original
 from notify_telegram import notify
 
 # Bump whenever merge semantics or validation policy change.
-ENGINE_VERSION = '1'
+ENGINE_VERSION = '2'
 
 
 def digest_ok(value):
