@@ -47,7 +47,7 @@ Instead, copy the locally generated FIT files from the Mac to a private inbox on
 - Run the local scanner against the destination inbox and use the SHA-256 cache to deduplicate repeat transfers.
 - Validate a real ride from Mac to Raspberry Pi before enabling unattended processing.
 
-An authorized cloud integration may be investigated separately if Zwift grants permission. Manual web export remains supported. Local transfer setup and end-to-end testing are still pending.
+An authorized cloud integration may be investigated separately if Zwift grants permission. Manual web export remains supported. An experimental one-shot sender and optional launchd configuration are available in the [macOS transfer guide](macos-transfer.md). Real transfer and end-to-end testing are still pending.
 
 ## Next steps
 
