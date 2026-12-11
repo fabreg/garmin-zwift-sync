@@ -36,7 +36,7 @@ python process_pending.py --zwift-dir "$HOME/zwift-inbox" \
 
 This command scans, prepares unambiguous local pairs and exits. SQLite records results per pair of source hashes and engine version, so completed and refused merges are not repeated. The original FITs and output are content-addressed and verified. A prepared output is not an uploaded or independently SDK-validated activity. It still requires review. The scanner still rechecks local files and candidates. The FIT CRC now uses an equivalent lookup table and the Zwift inbox reuses the already validated parsed records rather than decoding the same file twice. Regression tests compare the CRC against the original bitwise algorithm and a known vector; no validation or matching thresholds are relaxed. Further caching and real hardware benchmarks remain necessary.
 
-For Linux scheduling, run the command under `flock` to avoid overlapping scans, initially every five minutes. Do not enable a cron job before validating the real Garmin metadata and local Zwift inbox. No web server or persistent worker is required.
+For Linux scheduling, run the command under `flock` to avoid overlapping scans, with a conservative polling interval (initially hourly); the Garmin Personal API request quota is not published in the public FAQ. Do not enable a cron job before validating the real Garmin metadata and local Zwift inbox. No web server or persistent worker is required.
 
 ### Optional Flask dashboard
 
@@ -122,9 +122,9 @@ The benchmark now accepts either argument order, identifying each source using t
 - [ ] Expand regression coverage to other FIT profiles and devices
 - [x] Garmin Personal API download smoke test and initial read-only scanner
 - [x] Initial real native indoor download and nonmatching ride rejection
-- [ ] Full live acquisition of a matching pair
+- [x] Full live acquisition and local preparation of a matching pair on Raspberry Pi
 - [x] Implement one-way local Zwift transfer and scheduling guide
-- [ ] Test real Mac-to-receiver transfer and launchd
+- [x] Real Mac-to-Raspberry Pi transfer, repeat-transfer deduplication and launchd after LAN permission setup
 - [x] Initial SQLite job state and one-shot local merge preparation
 - [x] Real local pair preparation and duplicate-job prevention confirmed
 - [x] Dashboard displayed real prepared job after restart
@@ -134,9 +134,20 @@ The benchmark now accepts either argument order, identifying each source using t
 - [x] Initial optional read-only Flask dashboard
 - [x] Dashboard CI on synthetic state
 - [x] Optional Telegram notification module and one-shot Linux runner (awaiting new CI)
-- [ ] Measure ARM64 resource usage and verify live Telegram delivery
+- [x] Measure ARM64 resource usage
+- [ ] Verify live Telegram delivery
 
 
 ### Incremental validation cache
 
-The scanner keeps a private `scan-cache.sqlite3` containing verified Garmin time ranges and candidate decisions keyed by source SHA-256 and scanner/parser implementation fingerprint. It still refreshes the Garmin activity list, verifies cached original bytes and examines new Zwift candidates; ambiguity checks still consider all candidates. Removing the derived cache while no scan is running forces recalculation without deleting original FITs or jobs. Successful SDK checks are reused only when all three FIT hashes still match and the installed SDK version and validator source fingerprint are unchanged. Failed checks are retried; `--revalidate-sdk` and explicit local-pair review force a fresh SDK check. No remote writes are introduced. A fresh Raspberry Pi benchmark is pending; the prior CRC-only optimization measured 21.64 seconds warm versus 39.53 seconds before, as reported by the operator.
+The scanner keeps a private `scan-cache.sqlite3` containing verified Garmin time ranges and candidate decisions keyed by source SHA-256 and scanner/parser implementation fingerprint. It still refreshes the Garmin activity list, verifies cached original bytes and examines new Zwift candidates; ambiguity checks still consider all candidates. Removing the derived cache while no scan is running forces recalculation without deleting original FITs or jobs. Successful SDK checks are reused only when all three FIT hashes still match and the installed SDK version and validator source fingerprint are unchanged. Failed checks are retried; `--revalidate-sdk` and explicit local-pair review force a fresh SDK check. No remote writes are introduced. Operator-reported Raspberry Pi ARM64 trial (Debian 11, isolated Python 3.12, live Garmin Personal API and local Zwift inbox, SDK validation enabled):
+
+| Run | Wall time | Peak RSS |
+| --- | ---: | ---: |
+| Initial preparation, empty cache | 75.02 s | 103752 KiB |
+| Original warm scan | 39.53 s | 58228 KiB |
+| CRC optimization, warm scan | 21.64 s | 58328 KiB |
+| Incremental cache initialization | 20.55 s | 59420 KiB |
+| Incremental cache, warm scan | 3.66 s | 35664 KiB |
+
+Both incremental-cache runs reported one already-prepared pair, zero new merges, errors, refusals or SDK failures. The final run used 74% CPU over its short duration. Warm scan time fell by approximately 90.7% relative to the original warm scan. These are individual runs, not guarantees or a controlled cold-merge comparison. Scheduled execution and a fresh ride through the complete pipeline still need review.

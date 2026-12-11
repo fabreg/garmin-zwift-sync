@@ -41,9 +41,11 @@ Example crontab; substitute actual absolute paths and your own account home. Sch
 GZS_ZWIFT_DIR=/home/USER/zwift-inbox
 GZS_STATE_DIR=/home/USER/.local/share/garmin-zwift-sync
 GZS_GC_PERSONAL=/home/USER/garmin-test/.venv/bin/gc-personal
-GZS_PYTHON=/usr/bin/python3
-*/5 * * * * /bin/sh /home/USER/garmin-zwift-sync/run-once.sh >> /home/USER/.local/share/garmin-zwift-sync/runner.log 2>&1
+GZS_PYTHON=/home/USER/garmin-zwift-sync/.venv/bin/python
+0 * * * * /bin/sh /home/USER/garmin-zwift-sync/run-once.sh >> /home/USER/.local/share/garmin-zwift-sync/runner.log 2>&1
 ```
+
+Initially poll hourly: a five-minute schedule can make 288 activity-list requests per day, excluding token exchanges and downloads. The public Garmin Personal API FAQ does not specify a numerical quota. Respect any throttling and avoid repeated immediate retries. For independently validated scheduled preparation, invoke `process_pending.py --validate-sdk` under the same `flock` lock with absolute paths; the current convenience wrapper does not enable SDK validation by default.
 
 Create the state directory and private log (0600) before enabling cron, and rotate the log periodically. Keep Telegram disabled unless explicitly configured. The lock prevents overlapping scheduled invocations, not manually running other scanner commands concurrently. Do not use shared or network filesystems for SQLite and the lock.
 
