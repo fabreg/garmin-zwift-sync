@@ -93,6 +93,22 @@ This command scans, prepares unambiguous local pairs and exits. SQLite records r
 
 For Linux scheduling, run the command under `flock` to avoid overlapping scans, initially every five minutes. Do not enable a cron job before validating the real Garmin metadata and local Zwift inbox. No web server or persistent worker is required.
 
+### Optional Flask dashboard
+
+The dashboard reads only local SQLite job history. It does not start scans, contact accounts, upload FIT files or expose credentials, hashes or paths. It uses server-rendered HTML and local CSS, supports system dark mode and has no automatic polling.
+
+On Linux/macOS, install the optional dependencies in a virtual environment and start a single worker bound to loopback:
+
+```bash
+python -m pip install -r requirements-dashboard.txt
+export GZS_STATE_DIR="$HOME/.local/share/garmin-zwift-sync"
+gunicorn --workers 1 --bind 127.0.0.1:8080 'dashboard:create_app()'
+```
+
+Open http://127.0.0.1:8080 locally. Port 8080 is an example; choose a free port. For remote use, keep loopback binding and use an authenticated SSH tunnel or an appropriately access-controlled private reverse proxy. The dashboard does not implement its own login; never expose it directly to the internet or an untrusted LAN. It is optional and may be stopped without affecting the CLI.
+
+The displayed counts refer to processing jobs, not distinct rides or remote sync status. Missing or unavailable database states are shown explicitly. Resource consumption on ARM64 has not yet been measured.
+
 ## Roadmap
 
 - [x] Manual proof of concept and initial Garmin Connect import
@@ -112,7 +128,8 @@ For Linux scheduling, run the command under `flock` to avoid overlapping scans, 
 - [x] Initial SQLite job state and one-shot local merge preparation
 - [ ] Optimize repeated scans; validate scheduling, recovery and resource usage
 - [ ] Package for Linux, macOS and Raspberry Pi with Docker
-- [ ] Optional dashboard and notifications
+- [x] Initial optional read-only Flask dashboard
+- [ ] Verify dashboard CI, measure ARM64 resource usage, add notifications
 
 ## Privacy and platform rules
 
