@@ -30,6 +30,10 @@ def stage(source, staging, days, now=None):
     now = time.time() if now is None else now
     counts = dict(ready=0, waiting=0, invalid=0, older=0, duplicate=0)
     for path in sorted(source.glob('*.fit')):
+        # Zwift's live recording can be older than the stability threshold.
+        if path.name.casefold() == 'inprogressactivity.fit':
+            counts['waiting'] += 1
+            continue
         try:
             first = path.lstat()
             if not stat.S_ISREG(first.st_mode):

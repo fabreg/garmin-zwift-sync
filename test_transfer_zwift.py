@@ -39,6 +39,15 @@ class TransferTests(unittest.TestCase):
                                       older=1, duplicate=1, transfer='dry_run'))
         self.assertEqual(original.read_bytes(), self.data)
 
+    def test_live_recording_is_never_transferred_even_if_valid_and_old(self):
+        self.put('inProgressActivity.fit', self.data, 3600)
+        with patch('transfer_zwift.subprocess.run') as run:
+            report = transfer(self.root, 'user@server:inbox/', send=True)
+        run.assert_not_called()
+        self.assertEqual(report['waiting'], 1)
+        self.assertEqual(report['ready'], 0)
+        self.assertEqual(report['transfer'], 'nothing_to_send')
+
     def test_send_uses_private_content_addressed_staging(self):
         original = self.put('private-name.fit', self.data)
         remote = 'user@server:zwift-inbox/'

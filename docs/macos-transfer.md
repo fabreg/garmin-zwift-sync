@@ -24,7 +24,7 @@ cd "$HOME/garmin-zwift-sync"
 python3 transfer_zwift.py
 ```
 
-If macOS asks for Documents access, grant it only to the trusted terminal/runtime that needs it. The default lookback is two days by file modification time, not ride date; use --days if needed. Only regular, stable FIT files with a valid length/CRC, supported parser format and virtual cycling session are staged. Files modified within 30 seconds are deferred. The output shows counts only; a dry run makes no network requests and retains no staged files.
+If macOS asks for Documents access, grant it only to the trusted terminal/runtime that needs it. The default lookback is two days by file modification time, not ride date; use --days if needed. Only regular, stable FIT files with a valid length/CRC, supported parser format and virtual cycling session are staged. Files modified within 30 seconds are deferred. Zwift's inProgressActivity.fit is always excluded, even when old or apparently valid. The output shows counts only; a dry run makes no network requests and retains no staged files.
 
 ## 3. Test the actual transfer
 
