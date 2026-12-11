@@ -1,0 +1,180 @@
+"""Experimental local-only merge for one-lap Garmin indoor cycling rides."""
+import argparse
+import json
+from pathlib import Path
+
+from fitcheck import activity, match, read_fit
+from fitraw import decode, encode
+
+U8, U16, U32, S32, ENUM = (1, 2), (2, 132), (4, 134), (4, 133), (1, 0)
+ROUTE = {0: S32, 1: S32, 5: U32, 6: U16, 73: U32, 2: U16, 78: U32}
+
+
+def field(spec, value):
+    return (*spec, value)
+
+
+def one(messages, number):
+    items = [m for m in messages if m.definition.number == number]
+    if len(items) != 1:
+        raise ValueError(f'Expected exactly one FIT message {number}')
+    return items[0]
+
+
+def check_source(messages, manufacturer):
+    identity = one(messages, 0)
+    if identity.integer(0) != 4 or identity.integer(1) != manufacturer:
+        raise ValueError('Unexpected FIT file type or manufacturer')
+
+
+def route_values(record):
+    values = {n: record.integer(n) for n in ROUTE}
+    for legacy, enhanced in ((6, 73), (2, 78)):
+        if values[enhanced] is None:
+            values[enhanced] = values[legacy]
+        if values[legacy] is None and values[enhanced] is not None and values[enhanced] < 65535:
+            values[legacy] = values[enhanced]
+    if values[0] is None or values[1] is None:
+        values[0] = values[1] = None
+    return values
+
+
+def merge(edge_bytes, zwift_bytes, alignment):
+    """Return a separate experimental FIT and a local provenance report."""
+    if not alignment.get('candidate'):
+        raise ValueError('Ambiguous activity alignment')
+    offset = alignment['zwift_minus_garmin_seconds']
+    if not isinstance(offset, int) or abs(offset) > 30:
+        raise ValueError('Unexpected alignment offset')
+    # Recompute alignment from the provided bytes; never trust a caller's flag.
+    def parsed(data):
+        rows = read_fit(data)
+        return ([v for n,v in rows if n == 18][0],
+                [v for n,v in rows if n == 20 and 253 in v])
+    actual = match(parsed(edge_bytes), parsed(zwift_bytes))
+    if not actual['candidate'] or actual['zwift_minus_garmin_seconds'] != offset:
+        raise ValueError('Alignment does not match input files')
+    header, edge = decode(edge_bytes)
+    _, zwift = decode(zwift_bytes)
+    check_source(edge, 1)
+    check_source(zwift, 260)
+    es, el, zs = one(edge, 18), one(edge, 19), one(zwift, 18)
+    if es.integer(5) != 2 or es.integer(6) != 6 or zs.integer(5) != 2 or zs.integer(6) != 58:
+        raise ValueError('Only Garmin indoor and Zwift virtual rides are supported')
+    if es.integer(26) not in (None, 1):
+        raise ValueError('Multiple Garmin laps are not supported')
+    et, zt = es.integer(8), zs.integer(8)
+    distance, ascent, descent = (zs.integer(n) for n in (9, 22, 23))
+    if not et or not zt or not distance or ascent is None or descent is None:
+        raise ValueError('Missing source totals')
+    if abs(et - zt) / max(et, zt) > .05:
+        raise ValueError('Source timer durations differ by more than five percent')
+    er = [m for m in edge if m.definition.number == 20]
+    zr = [m for m in zwift if m.definition.number == 20]
+    for records in (er, zr):
+        times = [m.integer(253) for m in records]
+        if not times or any(t is None for t in times) or any(b <= a for a,b in zip(times,times[1:])):
+            raise ValueError('Expected strictly increasing timestamps')
+    index = {m.integer(253): route_values(m) for m in zr}
+    mapped = [index.get(m.integer(253) + offset) for m in er]
+    positions = [v for v in mapped if v is not None and v[0] is not None]
+    route_distances = [v[5] for v in mapped if v is not None and v[5] is not None]
+    coverage = len(positions) / max(len(er), len(zr))
+    if coverage < .95 or len(route_distances) < .95 * max(len(er), len(zr)):
+        raise ValueError('Insufficient virtual route coverage')
+    if any(b < a for a,b in zip(route_distances, route_distances[1:])):
+        raise ValueError('Non-monotonic virtual distance')
+    # Reject materially truncated routes instead of pretending they are complete.
+    tolerance = max(100, round(distance * .01))
+    if route_distances[0] > tolerance or abs(distance - route_distances[-1]) > tolerance:
+        raise ValueError('Virtual distance endpoints do not agree with the source total')
+    start, end = positions[0], positions[-1]
+    if max(v[1] for v in positions) - min(v[1] for v in positions) > 2**31:
+        raise ValueError('Longitude wrap is not supported')
+    max_speed = zs.integer(15)
+    avg_speed = round(distance * 10000 / et)
+    if max_speed is None:
+        max_speed = max((v[73] for v in positions if v[73] is not None), default=None)
+    if max_speed is None or avg_speed > max_speed:
+        raise ValueError('Missing or inconsistent virtual speed')
+    def speeds(avg_field, max_field, enhanced_avg, enhanced_max):
+        return {avg_field: field(U16, avg_speed if avg_speed < 65535 else None),
+                max_field: field(U16, max_speed if max_speed < 65535 else None),
+                enhanced_avg: field(U32, avg_speed), enhanced_max: field(U32, max_speed)}
+    session_updates = {6: field(ENUM, 58), 9: field(U32, distance),
+                       22: field(U16, ascent), 23: field(U16, descent),
+                       3: field(S32, start[0]), 4: field(S32, start[1]),
+                       29: field(S32, max(v[0] for v in positions)),
+                       30: field(S32, max(v[1] for v in positions)),
+                       31: field(S32, min(v[0] for v in positions)),
+                       32: field(S32, min(v[1] for v in positions)),
+                       **speeds(14, 15, 124, 125)}
+    lap_updates = {39: field(ENUM, 58), 9: field(U32, distance),
+                   21: field(U16, ascent), 22: field(U16, descent),
+                   3: field(S32, start[0]), 4: field(S32, start[1]),
+                   5: field(S32, end[0]), 6: field(S32, end[1]),
+                   **speeds(13, 14, 110, 111)}
+    output = []
+    changes = []
+    records = iter(mapped)
+    for message in edge:
+        n = message.definition.number
+        updates = {}
+        if n == 18:
+            updates = session_updates
+        elif n == 19:
+            updates = lap_updates
+        elif n == 20:
+            values = next(records) or {}
+            # Unmatched samples retain native physiology but no invented GPS,
+            # speed, distance or altitude. FIT invalid sentinels are explicit.
+            updates = {k: field(spec, values.get(k)) for k, spec in ROUTE.items()}
+        output.append(message.replace(updates) if updates else message)
+        changes.append(set(updates))
+    result = encode(header, output)
+    _, decoded = decode(result)
+    if len(decoded) != len(edge):
+        raise ValueError('Output message count changed')
+    for original, new, modified in zip(edge, decoded, changes):
+        if original.definition.number != new.definition.number or original.developer != new.developer:
+            raise ValueError('Native message or developer payload changed')
+        for spec, raw in zip(original.definition.fields, original.values):
+            if spec[0] not in modified and new.raw(spec[0]) != (spec, raw):
+                raise ValueError('Unrelated native field changed')
+    report = {
+        'experimental': True, 'virtual_cycling': True, 'alignment_seconds': offset,
+        'route_coverage': coverage, 'gps_points': len(positions),
+        'garmin_timer_seconds': et / 1000, 'zwift_timer_seconds': zt / 1000,
+        'zwift_distance_m': distance / 100, 'zwift_ascent_m': ascent,
+        'first_matched_distance_m': route_distances[0] / 100,
+        'last_matched_distance_m': route_distances[-1] / 100,
+        'unmatched_records': sum(v is None for v in mapped),
+        'warnings': [
+            'Session and lap virtual distance/ascent/descent are from the complete Zwift summary.',
+            'GPS samples cover only the aligned overlap; no missing positions were invented.',
+            'Garmin duration and physiological data are retained; native developer fields may describe the original trainer distance.',
+            'Only one Garmin lap is supported. Import and aggregate metrics require manual validation.'
+        ]}
+    return result, report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('garmin', type=Path)
+    parser.add_argument('zwift', type=Path)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        alignment = match(activity(args.garmin), activity(args.zwift))
+        merged, report = merge(args.garmin.read_bytes(), args.zwift.read_bytes(), alignment)
+        # Exclusive creation prevents accidental replacement of originals.
+        with args.output.open('xb') as stream:
+            stream.write(merged)
+        print(json.dumps(report, indent=2))
+    except (ValueError, OSError, OverflowError) as exc:
+        parser.exit(2, f'Merge refused: {exc}\n')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
