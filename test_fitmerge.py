@@ -8,7 +8,7 @@ from fitmerge import merge
 from test_fitcheck import definition
 
 
-def fixture(virtual=False, shift=0, laps=1, truncated=False):
+def fixture(virtual=False, shift=0, laps=1, truncated=False, developer=True):
     rng = random.Random(7)
     body = definition(0, 0, [(0, 1, 0), (1, 2, 132)])
     body += b'\x00' + struct.pack('<BH', 4, 260 if virtual else 1)
@@ -16,10 +16,10 @@ def fixture(virtual=False, shift=0, laps=1, truncated=False):
               (5, 4, 134), (6, 2, 132)]
     if virtual:
         fields += [(0, 4, 133), (1, 4, 133), (2, 2, 132)]
-    else:
+    elif developer:
         fields += [(200, 3, 13)]
     d = bytearray(definition(1, 20, fields))
-    if not virtual:
+    if not virtual and developer:
         d[0] |= 32
         d += bytes([1, 7, 2, 0])
     body += d
@@ -30,7 +30,7 @@ def fixture(virtual=False, shift=0, laps=1, truncated=False):
         if virtual:
             coordinate = 0x7fffffff if truncated and i < 20 else 10000+i
             body += struct.pack('<iiH', coordinate, 20000+i, 2500+i)
-        else:
+        elif developer:
             body += b'\x9a\xbc\xde\x42\x00'
     sf = [(5, 1, 0), (6, 1, 0), (8, 4, 134), (9, 4, 134),
           (15, 2, 132), (22, 2, 132), (23, 2, 132), (24, 1, 2),
