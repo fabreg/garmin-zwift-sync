@@ -8,9 +8,9 @@ These features are under active development; local preparation is not remote syn
 python fitmerge.py /path/to/garmin.fit /path/to/zwift.fit --output /private/path/merged.fit
 ```
 
-This first implementation supports one Garmin cycling session with a single lap and uncompressed timestamps, paired with a Zwift virtual cycling activity. It checks manufacturer, activity classification, overlap, sensor alignment and virtual distance endpoints. It preserves original message order, native fields outside the explicit virtual-route update allowlist, and raw developer payloads. The output is a new file, never an overwrite.
+This implementation supports one Garmin cycling session with uncompressed timestamps and either one lap or a restricted multi-lap layout, paired with a Zwift virtual cycling activity. It checks manufacturer, activity classification, overlap, sensor alignment and virtual distance endpoints. It preserves original message order, native fields outside the explicit virtual-route update allowlist, and raw developer payloads. The output is a new file, never an overwrite.
 
-The full Zwift summary supplies virtual distance, ascent and descent. Only the recorded overlapping route samples are copied; missing route samples are marked invalid, never invented. The Garmin timer duration and physiological metrics remain unchanged. The JSON report records overlap, distance endpoints, time differences and limitations. Other original native fields (including developer fields) may still describe trainer rather than virtual distance. The exact branch implementation was run locally against the original private proof-of-concept recordings, and reproduced the previously imported activity's core metrics, route sample count and native developer payloads. The resulting FIT passed structural/CRC checks; this is not yet a new Garmin Connect import or independent official SDK validation. This is intentionally experimental: independent FIT decoder validation and a fresh import test remain required before unattended use. Multi-lap Garmin rides, compressed timestamps and unusual routes are rejected for now.
+The full Zwift summary supplies virtual distance, ascent and descent. Only the recorded overlapping route samples are copied; missing route samples are marked invalid, never invented. The Garmin timer duration and physiological metrics remain unchanged. The JSON report records overlap, distance endpoints, time differences and limitations. Other original native fields (including developer fields) may still describe trainer rather than virtual distance. The exact branch implementation was run locally against the original private proof-of-concept recordings, and reproduced the previously imported activity's core metrics, route sample count and native developer payloads. The resulting FIT passed structural/CRC checks; this is not yet a new Garmin Connect import or independent official SDK validation. This is intentionally experimental: independent FIT decoder validation and a fresh import test remain required before unattended use. Compressed timestamps and unusual routes are rejected. Multi-lap support requires continuous one-second recording, complete aligned route samples, exact cumulative distance endpoints and contiguous lap boundaries at recorded timestamps. Per-lap distance is the difference of the recorded cumulative distance at its boundaries; native lap physiological fields are unchanged. Per-lap ascent/descent are derived from recorded altitude changes only if their rounded totals reconcile with the Zwift session summary, otherwise these fields are marked invalid. Unknown lap fields are preserved, not assigned undocumented coordinate meanings. Real multi-lap rides have not yet been validated.
 
 No account writes, automatic deletion or upload are included.
 
@@ -70,6 +70,16 @@ Only counts of newly prepared and newly refused pairs are sent, with an explicit
 
 See [native setup](native-setup.md) for a one-shot runner with a nonblocking lock, manual smoke test and resource measurement. Do not activate cron until the live acquisition and real FIT checks pass.
 
+### Local merge benchmark (Linux)
+
+With both original FITs accessible locally:
+
+```bash
+python3 benchmark.py /path/to/garmin.fit /path/to/zwift.fit
+```
+
+This reports wall time, process CPU time, peak RSS in MiB, architecture, Python version and input/output sizes. It runs a full merge in memory without saving an output, contacting external APIs or printing private activity metrics. Run on the Debian desktop first, then on Raspberry Pi before enabling scheduling. A benchmark of the isolated merge does not measure acquisition or dashboard costs; use the native setup guide for full-run measurement. No real device benchmark has yet been performed.
+
 ## Roadmap
 
 - [x] Manual proof of concept and initial Garmin Connect import
@@ -80,7 +90,8 @@ See [native setup](native-setup.md) for a one-shot runner with a nonblocking loc
 - [x] Reproduce the first proof of concept with the actual local merge CLI
 - [x] Add optional independent Garmin SDK checker and synthetic CI test
 - [x] SDK CI on synthetic input
-- [ ] Validate real output with the SDK; support multiple Garmin laps
+- [x] Restricted multi-lap implementation and synthetic regression tests (new CI pending)
+- [ ] Validate real output with the SDK and real multi-lap rides
 - [x] Initial synthetic inspection/matching tests
 - [x] Initial synthetic merge and developer-field tests
 - [ ] Expand regression coverage to other FIT profiles and devices
