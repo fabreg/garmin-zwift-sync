@@ -65,7 +65,7 @@ python fitmerge.py /path/to/garmin.fit /path/to/zwift.fit --output /private/path
 
 This first implementation supports one Garmin cycling session with a single lap and uncompressed timestamps, paired with a Zwift virtual cycling activity. It checks manufacturer, activity classification, overlap, sensor alignment and virtual distance endpoints. It preserves original message order, native fields outside the explicit virtual-route update allowlist, and raw developer payloads. The output is a new file, never an overwrite.
 
-The full Zwift summary supplies virtual distance, ascent and descent. Only the recorded overlapping route samples are copied; missing route samples are marked invalid, never invented. The Garmin timer duration and physiological metrics remain unchanged. The JSON report records overlap, distance endpoints, time differences and limitations. Other original native fields (including developer fields) may still describe trainer rather than virtual distance. This is intentionally experimental: the output needs an independent FIT decoder check and a fresh Garmin Connect import test before unattended use. Multi-lap Garmin rides, compressed timestamps and unusual routes are rejected for now.
+The full Zwift summary supplies virtual distance, ascent and descent. Only the recorded overlapping route samples are copied; missing route samples are marked invalid, never invented. The Garmin timer duration and physiological metrics remain unchanged. The JSON report records overlap, distance endpoints, time differences and limitations. Other original native fields (including developer fields) may still describe trainer rather than virtual distance. The exact branch implementation was run locally against the original private proof-of-concept recordings, and reproduced the previously imported activity's core metrics, route sample count and native developer payloads. The resulting FIT passed structural/CRC checks; this is not yet a new Garmin Connect import or independent official SDK validation. This is intentionally experimental: independent FIT decoder validation and a fresh import test remain required before unattended use. Multi-lap Garmin rides, compressed timestamps and unusual routes are rejected for now.
 
 No account writes, automatic deletion or upload are included.
 
@@ -76,7 +76,8 @@ No account writes, automatic deletion or upload are included.
 - [ ] Repeat controlled indoor ride and test dual heart-rate broadcast
 - [x] Initial read-only FIT inspection and candidate matching CLI
 - [x] Experimental local merge with explicit field allowlist and raw byte checks
-- [ ] Validate actual output with a second decoder and real rides; support multiple Garmin laps
+- [x] Reproduce the first proof of concept with the actual local merge CLI
+- [ ] Validate actual output with a second decoder and new real rides; support multiple Garmin laps
 - [x] Initial synthetic inspection/matching tests
 - [x] Initial synthetic merge and developer-field tests
 - [ ] Expand regression coverage to other FIT profiles and devices
