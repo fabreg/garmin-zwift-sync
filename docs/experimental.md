@@ -136,3 +136,7 @@ The benchmark now accepts either argument order, identifying each source using t
 - [x] Optional Telegram notification module and one-shot Linux runner (awaiting new CI)
 - [ ] Measure ARM64 resource usage and verify live Telegram delivery
 
+
+### Incremental validation cache
+
+The scanner keeps a private `scan-cache.sqlite3` containing verified Garmin time ranges and candidate decisions keyed by source SHA-256 and scanner/parser implementation fingerprint. It still refreshes the Garmin activity list, verifies cached original bytes and examines new Zwift candidates; ambiguity checks still consider all candidates. Removing the derived cache while no scan is running forces recalculation without deleting original FITs or jobs. Successful SDK checks are reused only when all three FIT hashes still match and the installed SDK version and validator source fingerprint are unchanged. Failed checks are retried; `--revalidate-sdk` and explicit local-pair review force a fresh SDK check. No remote writes are introduced. A fresh Raspberry Pi benchmark is pending; the prior CRC-only optimization measured 21.64 seconds warm versus 39.53 seconds before, as reported by the operator.

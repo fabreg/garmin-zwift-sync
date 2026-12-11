@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sqlite3
+from contextlib import closing
 import tempfile
 import time
 import zipfile
@@ -98,6 +100,23 @@ def store_original(folder, data):
 
 
 def scan(executable, zwift_folder, state, limit=20):
+    # Private derived cache, separate from immutable originals and job history.
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    version = hashlib.sha256(Path(__file__).read_bytes() +
+                             Path(__file__).with_name('fitcheck.py').read_bytes()).hexdigest()
+    with closing(sqlite3.connect(state / 'scan-cache.sqlite3', timeout=5)) as db, db:
+        db.execute('''CREATE TABLE IF NOT EXISTS activity_index (
+            version TEXT, digest TEXT, subsport INTEGER, first_stamp INTEGER, last_stamp INTEGER,
+            PRIMARY KEY (version, digest))''')
+        db.execute('''CREATE TABLE IF NOT EXISTS pair_index (
+            version TEXT, garmin TEXT, zwift TEXT, result TEXT,
+            PRIMARY KEY (version, garmin, zwift))''')
+        db.execute('DELETE FROM activity_index WHERE version != ?', (version,))
+        db.execute('DELETE FROM pair_index WHERE version != ?', (version,))
+        return _scan(executable, zwift_folder, state, limit, db, version)
+
+
+def _scan(executable, zwift_folder, state, limit, db, version):
     report = {'downloaded_or_cached': 0, 'matches': [], 'skipped': 0, 'errors': 0,
               'zwift_ready': 0, 'zwift_waiting': 0, 'zwift_invalid': 0,
               'garmin_list_checked': False, 'garmin_errors': 0}
@@ -141,24 +160,46 @@ def scan(executable, zwift_folder, state, limit=20):
                 if len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
                     raise ValueError('Invalid cache marker')
                 original = cache / (digest + '.fit')
-                if hashlib.sha256(original.read_bytes()).hexdigest() != digest:
+                data = original.read_bytes()
+                if not 0 < len(data) <= MAX_FIT or hashlib.sha256(data).hexdigest() != digest:
                     raise ValueError('Invalid cached FIT')
             else:
                 data = download_fit(executable, aid)
                 original = store_original(cache, data)
                 with marker.open('x') as stream:
                     stream.write(original.stem + '\n')
-            edge = activity(original)
-            if edge[0].get(6) != 6:
+            edge = None
+            indexed = db.execute(
+                'SELECT subsport, first_stamp, last_stamp FROM activity_index WHERE version=? AND digest=?',
+                (version, original.stem)).fetchone()
+            if indexed is None:
+                edge = activity_rows(read_fit(data))
+                indexed = (edge[0].get(6), edge[1][0][253], edge[1][-1][253])
+                db.execute('INSERT OR REPLACE INTO activity_index VALUES (?, ?, ?, ?, ?)',
+                           (version, original.stem, *indexed))
+            subsport, first_stamp, last_stamp = indexed
+            if subsport != 6:
                 report['skipped'] += 1
                 continue
             report['downloaded_or_cached'] += 1
             candidates = []
             for digest, ride in zwift.items():
-                if not possible_overlap(edge, ride):
+                records = ride[1]
+                if first_stamp > records[-1][253] + 30 or records[0][253] > last_stamp + 30:
                     continue
                 try:
-                    result = match(edge, ride)
+                    key = (version, original.stem, digest)
+                    cached = db.execute(
+                        'SELECT result FROM pair_index WHERE version=? AND garmin=? AND zwift=?',
+                        key).fetchone()
+                    if cached is None:
+                        if edge is None:
+                            edge = activity_rows(read_fit(data))
+                        result = match(edge, ride)
+                        db.execute('INSERT OR REPLACE INTO pair_index VALUES (?, ?, ?, ?)',
+                                   (*key, json.dumps(result)))
+                    else:
+                        result = json.loads(cached[0])
                     if result['candidate']:
                         candidates.append((digest, result))
                 except ValueError:
@@ -193,7 +234,7 @@ def main():
     os.umask(0o077)
     try:
         report = scan(args.gc_personal, args.zwift_dir, args.state_dir, args.limit)
-    except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (ValueError, OSError, RuntimeError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
         parser.exit(2, 'Scan failed; check local configuration and API response format\n')
     print(json.dumps(report, indent=2))
     return 2 if report['errors'] else 0
