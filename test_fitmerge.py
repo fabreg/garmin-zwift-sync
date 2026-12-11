@@ -80,8 +80,16 @@ class MergeTests(unittest.TestCase):
                 self.assertEqual(new.integer(6),58)
                 self.assertEqual(new.integer(22),30)
                 self.assertEqual(new.integer(9),14900)
+                self.assertEqual(new.integer(38),10149)
+                self.assertEqual(new.integer(39),20149)
+                self.assertEqual(new.integer(29),10149)
+                self.assertEqual(new.integer(31),10000)
             if old.definition.number == 19:
                 self.assertEqual(new.integer(39),58)
+                self.assertEqual(new.integer(27),10149)
+                self.assertEqual(new.integer(28),20149)
+                self.assertEqual(new.integer(29),10000)
+                self.assertEqual(new.integer(30),20000)
 
     def test_refuse_multiple_laps(self):
         a,b = fixture(laps=2),fixture(virtual=True)
