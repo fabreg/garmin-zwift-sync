@@ -1,0 +1,36 @@
+# Personal data: never commit real activities
+*.[fF][iI][tT]
+*.[tT][cC][xX]
+*.[gG][pP][xX]
+*.zip
+data/
+backups/
+exports/
+downloads/
+output/
+screenshots/
+*.sqlite*
+*.log
+
+# Credentials
+.env
+.env.*
+!.env.example
+tokens/
+credentials/
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+build/
+dist/
+*.egg-info/
+.DS_Store
