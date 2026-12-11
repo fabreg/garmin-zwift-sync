@@ -5,12 +5,22 @@ import math
 from pathlib import Path
 
 
+def _crc_entry(value):
+    for _ in range(8):
+        value = (value >> 1) ^ (0xA001 if value & 1 else 0)
+    return value
+
+
+_CRC_TABLE = tuple(_crc_entry(value) for value in range(256))
+_WIDTHS = {0: 1, 1: 1, 2: 1, 3: 2, 4: 2, 5: 4, 6: 4}
+
+
 def crc(data):
+    # Same reflected FIT CRC-16, with one table lookup per byte.
     value = 0
+    table = _CRC_TABLE
     for byte in data:
-        value ^= byte
-        for _ in range(8):
-            value = (value >> 1) ^ (0xA001 if value & 1 else 0)
+        value = (value >> 8) ^ table[(value ^ byte) & 255]
     return value
 
 
@@ -59,8 +69,7 @@ def read_fit(data):
             for field, size, kind in fields:
                 raw = take(size)
                 base = kind & 31
-                widths = {0: 1, 1: 1, 2: 1, 3: 2, 4: 2, 5: 4, 6: 4}
-                if widths.get(base) == size:
+                if _WIDTHS.get(base) == size:
                     signed = base in (1, 3, 5)
                     value = int.from_bytes(raw, order, signed=signed)
                     invalid = (1 << (size * 8 - int(signed))) - 1
@@ -72,7 +81,10 @@ def read_fit(data):
 
 
 def activity(path):
-    rows = read_fit(Path(path).read_bytes())
+    return activity_rows(read_fit(Path(path).read_bytes()))
+
+
+def activity_rows(rows):
     sessions = [v for n, v in rows if n == 18]
     records = [v for n, v in rows if n == 20 and 253 in v]
     if len(sessions) != 1 or not records:

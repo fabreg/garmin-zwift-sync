@@ -34,7 +34,7 @@ python process_pending.py --zwift-dir "$HOME/zwift-inbox" \
   --gc-personal "$HOME/garmin-test/.venv/bin/gc-personal"
 ```
 
-This command scans, prepares unambiguous local pairs and exits. SQLite records results per pair of source hashes and engine version, so completed and refused merges are not repeated. The original FITs and output are content-addressed and verified. A prepared output is not an uploaded or independently SDK-validated activity. It still requires review. The scanner itself currently rechecks local files and candidates, so its scan overhead remains to be optimized.
+This command scans, prepares unambiguous local pairs and exits. SQLite records results per pair of source hashes and engine version, so completed and refused merges are not repeated. The original FITs and output are content-addressed and verified. A prepared output is not an uploaded or independently SDK-validated activity. It still requires review. The scanner still rechecks local files and candidates. The FIT CRC now uses an equivalent lookup table and the Zwift inbox reuses the already validated parsed records rather than decoding the same file twice. Regression tests compare the CRC against the original bitwise algorithm and a known vector; no validation or matching thresholds are relaxed. Further caching and real hardware benchmarks remain necessary.
 
 For Linux scheduling, run the command under `flock` to avoid overlapping scans, initially every five minutes. Do not enable a cron job before validating the real Garmin metadata and local Zwift inbox. No web server or persistent worker is required.
 
