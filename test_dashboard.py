@@ -143,6 +143,28 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn(digest.encode(), page)
         self.assertNotIn(b'123456789', page)
 
+    def test_outdoor_original_download(self):
+        from dashboard import create_app
+        data = b'synthetic outdoor bytes'
+        digest = hashlib.sha256(data).hexdigest()
+        folder = self.root / 'outdoor'
+        folder.mkdir()
+        path = folder / (digest + '.fit')
+        path.write_bytes(data)
+        with sqlite3.connect(self.root / 'outdoor.sqlite3') as conn:
+            conn.execute('CREATE TABLE rides (activity_id INTEGER, digest TEXT, kind TEXT, report TEXT)')
+            conn.execute('INSERT INTO rides VALUES (?, ?, ?, ?)', (12, digest, 'gravel_cycling',
+                         json.dumps({'start': '2026-01-02T03:04:00+00:00', 'distance': 102.76})))
+        client = create_app(self.root, enable_downloads=True).test_client()
+        self.assertIn(b'102.76 km', client.get('/').data)
+        response = client.get('/outdoor/12')
+        self.assertEqual(response.data, data)
+        self.assertIn('garmin-outdoor-2026-01-02-12.fit', response.headers['Content-Disposition'])
+        response.close()
+        self.assertEqual(create_app(self.root, enable_downloads=False).test_client().get('/outdoor/12').status_code, 404)
+        path.write_bytes(b'changed')
+        self.assertEqual(client.get('/outdoor/12').status_code, 404)
+
     def test_local_stylesheet(self):
         response = self.client.get('/dashboard_static/style.css')
         self.assertEqual(response.status_code, 200)
