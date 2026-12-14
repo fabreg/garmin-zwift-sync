@@ -59,6 +59,14 @@ def notify(counts, env=None, rides=None):
     if env.get('GZS_TELEGRAM_ENABLED') != '1':
         return 'disabled'
     text = message(counts, rides, include_details=env.get('GZS_TELEGRAM_DETAILS') == '1')
+    return send_text(text, env)
+
+
+def send_text(text, env=None):
+    """Send an explicitly composed private notification using the same transport."""
+    env = os.environ if env is None else env
+    if env.get('GZS_TELEGRAM_ENABLED') != '1':
+        return 'disabled'
     if text is None:
         return 'quiet'
     try:

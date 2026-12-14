@@ -12,6 +12,8 @@ import zipfile
 
 from sync_scan import download_fit, run_cli, MAX_FIT
 from process_pending import digest_ok
+from health_notify import notify_health
+from notify_telegram import send_text
 
 
 def verify(state, executable, limit=20, activity_id=None):
@@ -121,9 +123,15 @@ def main():
     try:
         counts = verify(args.state_dir, args.gc_personal, args.limit, args.activity_id)
     except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.TimeoutExpired):
+        health = notify_health(args.state_dir, 'verification', ['fatal'])
+        print(json.dumps({'health_notification': health}))
         parser.exit(2, 'Import verification failed; inspect local configuration privately\n')
-    print(json.dumps(counts))
-    return 2 if counts['errors'] or (args.activity_id is not None and not counts['verified']) else 0
+    health = notify_health(args.state_dir, 'verification', ['verification'] if counts['errors'] else [],
+                           checked=bool(counts['downloads']))
+    notification = (send_text(f"✓ Garmin Zwift Sync\\nImported FITs verified by SHA-256: {counts['verified']}\\nNo remote writes performed.")
+                    if counts['verified'] else 'quiet')
+    print(json.dumps({**counts, 'health_notification': health, 'notification': notification}))
+    return 2 if counts['errors'] or (args.activity_id is not None and not counts['verified']) or 'failed' in (health, notification) else 0
 
 
 if __name__ == '__main__':
