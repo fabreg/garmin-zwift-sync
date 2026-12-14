@@ -90,7 +90,7 @@ def local_pair(garmin, zwift, state):
     return {'matches': [{'garmin_sha256': gp.stem, 'zwift_sha256': zp.stem, **result}], 'errors': 0}
 
 
-def process(report, state, validate_sdk=False, force_sdk=False):
+def process(report, state, validate_sdk=False, force_sdk=False, new_rides=None):
     counts = {'prepared': 0, 'already_prepared': 0, 'refused': 0, 'newly_refused': 0, 'errors': 0, 'sdk_failed': 0}
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     token = sdk_cache_token() if validate_sdk else None
@@ -177,6 +177,11 @@ def process(report, state, validate_sdk=False, force_sdk=False):
                 connection.execute('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?)',
                                    (*key, 'prepared', dest.stem, json.dumps(details)))
                 counts['prepared'] += 1
+            # Collect only committed new jobs; never send raw records or identifiers.
+            if new_rides is not None:
+                new_rides.append({k: details[k] for k in (
+                    'sdk_validation', 'zwift_distance_m', 'zwift_ascent_m',
+                    'garmin_timer_seconds') if k in details})
     finally:
         connection.close()
     return counts
@@ -197,11 +202,12 @@ def main():
         parser.error('Zwift directory does not exist')
     os.umask(0o077)
     report = {}
+    new_rides = []
     try:
         report = (local_pair(*args.local_pair, args.state_dir) if args.local_pair else
                   scan(args.gc_personal, args.zwift_dir, args.state_dir, args.limit))
         result = process(report, args.state_dir, validate_sdk=args.validate_sdk or args.revalidate_sdk,
-                         force_sdk=bool(args.local_pair or args.revalidate_sdk))
+                         force_sdk=bool(args.local_pair or args.revalidate_sdk), new_rides=new_rides)
         failed = bool(report['errors'] or result['errors'] or result['newly_refused'] or result['sdk_failed'])
         if not args.local_pair:
             write_run_status(args.state_dir, report, 'issues' if failed else 'completed')
@@ -213,7 +219,7 @@ def main():
                 pass
         parser.exit(2, 'Local processing failed; inspect configuration privately\n')
     # Local-pair review never sends a notification or reports a live scan.
-    notification = 'disabled' if args.local_pair else notify(result)
+    notification = 'disabled' if args.local_pair else notify({**result, 'scan_errors': report['errors']}, rides=new_rides)
     print(json.dumps({'scan_errors': report['errors'], **result, 'notification': notification}))
     return 2 if failed or notification == 'failed' else 0
 

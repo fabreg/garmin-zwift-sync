@@ -19,6 +19,23 @@ class NotificationTests(unittest.TestCase):
         self.assertIsNone(message({'already_prepared': 1, 'refused': 2}))
         self.assertIn('New pairs refused: 1', message({'newly_refused': 1}))
 
+    def test_ride_details_are_opt_in_and_sdk_status_is_explicit(self):
+        ride = {'sdk_validation': 'passed', 'zwift_distance_m': 43630,
+                'zwift_ascent_m': 528, 'garmin_timer_seconds': 6714, 'secret': 'hidden'}
+        counts = {'prepared': 1}
+        plain = message(counts, [ride])
+        self.assertIn('SDK validation passed', plain)
+        self.assertNotIn('43.6', plain)
+        detailed = message(counts, [ride], include_details=True)
+        self.assertIn('43.6 km', detailed)
+        self.assertIn('528 m', detailed)
+        self.assertIn('1h 51m 54s', detailed)
+        self.assertNotIn('hidden', detailed)
+        self.assertIn('do not import', message({'prepared': 1, 'sdk_failed': 1},
+                                                [{'sdk_validation': 'failed'}]))
+        self.assertIn('not recorded', message(counts, [{}]))
+        self.assertIsNone(message({'already_prepared': 1}, [ride], True))
+
     def test_delivery_no_private_activity_data(self):
         with tempfile.TemporaryDirectory() as folder:
             token = Path(folder) / 'bot-token'

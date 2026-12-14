@@ -1,5 +1,6 @@
 """Opt-in, best-effort Telegram notifications; no resident bot or FIT uploads."""
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -12,23 +13,52 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def message(counts):
+def message(counts, rides=None, include_details=False):
     prepared = counts.get('prepared', 0)
     refused = counts.get('newly_refused', 0)
     if not prepared and not refused:
         return None
-    return (f'Garmin Zwift Sync\n'
-            f'New local FITs prepared: {prepared}\n'
-            f'New pairs refused: {refused}\n'
-            'Review locally. Nothing uploaded to Garmin Connect.')
+    lines = ['🚴 Garmin Zwift Sync', '']
+    if prepared:
+        lines.append(f'New local FITs prepared: {prepared}')
+        if counts.get('sdk_failed') or counts.get('errors') or counts.get('scan_errors'):
+            lines.append('⚠ Review validation or processing errors before importing.')
+        for ride in (rides or [])[:5]:
+            sdk = ride.get('sdk_validation')
+            lines.append({'passed': '✓ SDK validation passed',
+                          'failed': '⚠ SDK validation failed — do not import',
+                          'unavailable': '⚠ SDK unavailable — review required'
+                          }.get(sdk, '⚠ SDK validation not recorded — review required'))
+            if include_details:
+                metrics = []
+                for key, factor, label, unit in (
+                    ('zwift_distance_m', 1000, 'Distance', 'km'),
+                    ('zwift_ascent_m', 1, 'Ascent', 'm'),
+                    ('garmin_timer_seconds', 60, 'Duration', 'min')):
+                    value = ride.get(key)
+                    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
+                        if key == 'garmin_timer_seconds':
+                            seconds = int(round(value))
+                            h, rem = divmod(seconds, 3600)
+                            m, s = divmod(rem, 60)
+                            metrics.append(f'{label}: {h}h {m:02d}m {s:02d}s')
+                        else:
+                            metrics.append(f'{label}: {value/factor:.1f} {unit}' if factor == 1000 else f'{label}: {value:.0f} {unit}')
+                lines.extend(metrics)
+        if rides and len(rides) > 5:
+            lines.append('More activities in the local dashboard.')
+    if refused:
+        lines.append(f'⚠ New pairs refused: {refused}')
+    lines.extend(['', 'Review locally. Nothing uploaded to Garmin Connect.'])
+    return '\n'.join(lines)
 
 
-def notify(counts, env=None):
+def notify(counts, env=None, rides=None):
     """Return disabled, quiet, sent or failed. Never log secrets or responses."""
     env = os.environ if env is None else env
     if env.get('GZS_TELEGRAM_ENABLED') != '1':
         return 'disabled'
-    text = message(counts)
+    text = message(counts, rides, include_details=env.get('GZS_TELEGRAM_DETAILS') == '1')
     if text is None:
         return 'quiet'
     try:
