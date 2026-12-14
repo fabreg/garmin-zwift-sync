@@ -39,15 +39,15 @@ The goal is to combine actual recorded data from both sources without inventing 
 5. Validate FIT integrity, time alignment and summary consistency.
 6. Produce a separate output FIT for manual review and optional import.
 
-Future versions may support authenticated downloads and controlled replacement in Garmin Connect. Remote writes and deletions are not implemented and must remain opt-in.
+The optional loopback dashboard can offer integrity-checked FIT downloads with explicit opt-in; controlled replacement in Garmin Connect remains future work. Remote writes and deletions are not implemented and must remain opt-in.
 
 ## Proof of concept
 
 A manually merged activity from an Edge 840 and Zwift was successfully imported into Garmin Connect. The activity displayed the virtual map, distance and elevation together with native training effect, exercise load, heart rate, stamina, performance condition and Connect IQ data. Challenge counters were consistent with the replacement, and the displayed acute training load did not change immediately after import.
 
-This is evidence from **one ride**, not proof of reliable challenge eligibility, aggregate training load behavior or compatibility with all devices. A second controlled ride and post-sync checks are still needed.
+A second controlled ride on 2026-12-14 completed automatic Mac-to-Pi transfer, live Garmin retrieval, local matching and SDK validation (manually triggered scheduled runner), followed by successful manual replacement in Garmin Connect. The operator confirmed route, distance, ascent, native exercise load, training effect, stamina, nutrition/hydration and Connect IQ fields in the imported activity. The daily exercise-load chart showed one contribution after duplicate removal, with no visible acute-load change. Existing challenge progress remained visible, but eligibility and post-device-sync aggregate stability are not established. These two rides are not proof of compatibility across devices. No personal FITs or screenshots are published.
 
-Initial test environment: Edge 840, Venu 4, KICKR CORE 2, Zwift on macOS and Garmin Connect. Dual ANT+/Bluetooth heart-rate broadcasting remains to be tested in this setup.
+Initial test environment: Edge 840, Venu 4, KICKR CORE 2, Zwift on macOS and Garmin Connect. Both recordings contained matching average and maximum heart rate on the second ride; the exact broadcast transport was not independently verified.
 
 ## Try the local inspection CLI
 
@@ -70,7 +70,7 @@ python sync_scan.py --zwift-dir "$HOME/zwift-inbox" \
   --gc-personal "$HOME/garmin-test/.venv/bin/gc-personal"
 ```
 
-The scanner reads completed local Zwift FITs, requests a bounded list of recent Garmin activities, downloads only activities whose metadata identifies them as indoor cycling, and verifies the FIT classification before matching. It caches downloaded files by SHA-256, preserves originals, and reports only unambiguous one-to-one candidates. It does not merge or upload anything. A real native indoor download and a nonmatching ride rejection have been observed; automatic acquisition of a matching pair still needs a controlled trial. Re-running scans is safe for originals; serialize runs to avoid cache races. Keep the state directory and scan output private.
+The scanner reads completed local Zwift FITs, requests a bounded list of recent Garmin activities, downloads only activities whose metadata identifies them as indoor cycling, and verifies the FIT classification before matching. It caches downloaded files by SHA-256, preserves originals, and reports only unambiguous one-to-one candidates. It does not merge or upload anything. A real native indoor download and a nonmatching ride rejection have been observed; automatic acquisition of matching real pairs has now been observed on Raspberry Pi. Re-running scans is safe for originals; serialize runs to avoid cache races. Keep the state directory and scan output private.
 
 For supported export options and the official Garmin Personal API, see [FIT downloads](docs/downloads.md). To transfer local Zwift FITs from a Mac without cloud access, see the [macOS transfer guide](docs/macos-transfer.md).
 
@@ -78,22 +78,24 @@ For supported export options and the official Garmin Personal API, see [FIT down
 
 - [x] Manual proof of concept and initial Garmin Connect import
 - [ ] Verify post-sync activity count and aggregate training load
-- [ ] Repeat controlled indoor ride and test dual heart-rate broadcast
+- [x] Repeat controlled indoor ride with heart rate in both recordings
 - [x] Initial read-only FIT inspection and candidate matching CLI
 - [x] Implement experimental local merge and optional independent SDK validation
 - [x] Initial synthetic inspection/matching tests
 - [ ] Expand regression tests to cover merge and developer-field preservation
 - [x] Garmin Personal API download smoke test and initial read-only scanner
 - [x] Initial real native indoor retrieval and nonmatching ride rejection
-- [ ] Full automatic acquisition and preparation of a matching real pair
+- [x] Full automatic acquisition and preparation of a matching real pair
 - [x] Implement one-way macOS FIT transfer (experimental)
-- [ ] Verify real Mac-to-receiver transfer and scheduling
+- [x] Verify real Mac-to-receiver transfer and scheduling
 - [ ] Add dry-run, local backup, duplicate detection and recovery workflow
-- [ ] Native installation and lightweight scheduled processing on Linux/Raspberry Pi
+- [x] Native installation and lightweight scheduled processing on Linux/Raspberry Pi
 - [ ] Optional Docker distribution (ARM64/AMD64)
 - [x] Optional Flask dashboard, SQLite state and notification implementation
 - [x] Local real-pair preparation, duplicate-job prevention and dashboard display
-- [ ] Measure resource consumption on representative ARM64 hardware
+- [x] Measure resource consumption on representative ARM64 hardware
+- [x] Optional integrity-checked dashboard FIT download (local only)
+- [ ] Verify live dashboard download and post-sync replacement stability
 
 ## Privacy and platform rules
 

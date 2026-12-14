@@ -1,12 +1,54 @@
 """Optional read-only local dashboard. Does not start the sync engine."""
 from datetime import datetime, timezone
 import json
+import hashlib
+import io
+import re
+import stat
 import math
 import os
 from pathlib import Path
 import sqlite3
 
-from flask import Flask, render_template
+from flask import Flask, abort, render_template, request, send_file
+
+MAX_DOWNLOAD = 32 * 1024 * 1024
+
+
+def valid_digest(value):
+    return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) is not None
+
+
+def verified_output(state, digest):
+    # Never follow a symlink or serve an arbitrary path. Return the exact bytes hashed.
+    folder = state / 'output'
+    if folder.is_symlink():
+        raise ValueError('Unsafe output directory')
+    fd = os.open(folder / (digest + '.fit'), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_DOWNLOAD:
+            raise ValueError('Invalid output')
+        data = stream.read(MAX_DOWNLOAD + 1)
+    if len(data) > MAX_DOWNLOAD or hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError('Output integrity mismatch')
+    return data
+
+
+def output_job(state, job_id):
+    db = state / 'jobs.sqlite3'
+    conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True, timeout=1)
+    try:
+        row = conn.execute('SELECT status, output, report FROM jobs WHERE rowid=?', (job_id,)).fetchone()
+        if row is None or row[0] != 'prepared' or not valid_digest(row[1]):
+            return None
+        details = json.loads(row[2] or '{}')
+        if not isinstance(details, dict) or details.get('sdk_validation') != 'passed':
+            return None
+        return row[1], details
+    finally:
+        conn.close()
+
 
 
 def metric(data, key, divisor=1):
@@ -66,8 +108,8 @@ def snapshot(state):
         rows = []
         # Existing schema has no timestamps. Rowid represents insertion order,
         # not activity date, and counts refer to jobs, not distinct rides.
-        for status, version, report in conn.execute(
-                'SELECT status, version, report FROM jobs ORDER BY rowid DESC LIMIT 20'):
+        for job_id, status, version, output, report in conn.execute(
+                'SELECT rowid, status, version, output, report FROM jobs ORDER BY rowid DESC LIMIT 20'):
             data = {}
             if report:
                 try:
@@ -77,6 +119,7 @@ def snapshot(state):
                 except (ValueError, TypeError):
                     pass
             rows.append({
+                'download_id': job_id if status == 'prepared' and valid_digest(output) and data.get('sdk_validation') == 'passed' else None,
                 'status': status if status in ('prepared', 'refused') else 'unknown',
                 'version': version,
                 'activity_start': display_time(data.get('activity_start_utc')),
@@ -93,10 +136,19 @@ def snapshot(state):
         conn.close()
 
 
-def create_app(state_dir=None):
+def create_app(state_dir=None, enable_downloads=None):
     app = Flask(__name__, template_folder='dashboard_templates', static_folder='dashboard_static')
     state = Path(state_dir or os.environ.get(
         'GZS_STATE_DIR', str(Path.home() / '.local/share/garmin-zwift-sync')))
+
+    downloads = (os.environ.get('GZS_DASHBOARD_DOWNLOADS') == '1'
+                 if enable_downloads is None else enable_downloads)
+
+    @app.before_request
+    def local_host_only():
+        # Protect the unauthenticated loopback dashboard from DNS rebinding.
+        if request.host.split(':', 1)[0] not in ('127.0.0.1', 'localhost') and not re.fullmatch(r'\[::1\](?::[0-9]+)?', request.host):
+            abort(400)
 
     @app.after_request
     def headers(response):
@@ -115,8 +167,26 @@ def create_app(state_dir=None):
             state_status, counts, rows = snapshot(state)
         except (sqlite3.Error, OSError):
             return render_template('index.html', state_status='unavailable',
-                                   counts=None, rows=[], run=last_run(state)), 503
+                                   counts=None, rows=[], run=last_run(state), downloads=downloads), 503
         return render_template('index.html', state_status=state_status,
-                               counts=counts, rows=rows, run=last_run(state))
+                               counts=counts, rows=rows, run=last_run(state), downloads=downloads)
+
+    @app.get('/download/<int:job_id>')
+    def download(job_id):
+        if not downloads or not 0 < job_id <= 2**63 - 1:
+            abort(404)
+        try:
+            job = output_job(state, job_id)
+            if job is None:
+                abort(404)
+            digest, details = job
+            data = verified_output(state, digest)
+        except (OSError, ValueError, sqlite3.Error):
+            abort(404)
+        stamp = display_time(details.get('activity_start_utc'))
+        date = stamp[:10] if stamp else 'undated'
+        return send_file(io.BytesIO(data), mimetype='application/octet-stream',
+                         as_attachment=True, download_name=f'garmin-zwift-{date}-{job_id}.fit',
+                         conditional=False, etag=False, max_age=0)
 
     return app

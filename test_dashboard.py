@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import hashlib
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -70,6 +71,50 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertIn(b'Local state unavailable', response.data)
         self.assertNotIn(str(self.root).encode(), response.data)
+
+    def test_verified_download_is_opt_in(self):
+        from dashboard import create_app
+        data = b'synthetic fixture, not a real activity'
+        digest = hashlib.sha256(data).hexdigest()
+        folder = self.root / 'output'
+        folder.mkdir()
+        path = folder / (digest + '.fit')
+        path.write_bytes(data)
+        conn = sqlite3.connect(self.root / 'jobs.sqlite3')
+        with conn:
+            conn.execute('CREATE TABLE jobs (garmin TEXT, zwift TEXT, version TEXT, status TEXT, output TEXT, report TEXT)')
+            for status, sdk, output in [('prepared', 'passed', digest),
+                                        ('prepared', 'failed', digest),
+                                        ('refused', 'passed', digest),
+                                        ('prepared', 'passed', '../bad')]:
+                conn.execute('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?)',
+                             ('g', 'z', '2', status, output, json.dumps({
+                                 'sdk_validation': sdk, 'activity_start_utc': '2026-01-02T03:04:00+00:00'})))
+        conn.close()
+        disabled = create_app(self.root, enable_downloads=False).test_client()
+        self.assertEqual(disabled.get('/download/1').status_code, 404)
+        self.assertNotIn(b'Download FIT', disabled.get('/').data)
+        client = create_app(self.root, enable_downloads=True).test_client()
+        page = client.get('/')
+        self.assertEqual(page.data.count(b'Download FIT'), 1)
+        self.assertNotIn(digest.encode(), page.data)
+        response = client.get('/download/1')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, data)
+        self.assertIn('attachment', response.headers['Content-Disposition'])
+        self.assertIn('garmin-zwift-2026-01-02-1.fit', response.headers['Content-Disposition'])
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        response.close()
+        for job in (2, 3, 4, 5, 2**64):
+            self.assertEqual(client.get(f'/download/{job}').status_code, 404)
+        self.assertEqual(client.get('/download/1', headers={'Host': 'evil.example'}).status_code, 400)
+        path.write_bytes(b'tampered')
+        self.assertEqual(client.get('/download/1').status_code, 404)
+        path.unlink()
+        other = self.root / 'outside.fit'
+        other.write_bytes(data)
+        path.symlink_to(other)
+        self.assertEqual(client.get('/download/1').status_code, 404)
 
     def test_local_stylesheet(self):
         response = self.client.get('/dashboard_static/style.css')

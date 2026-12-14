@@ -50,9 +50,9 @@ export GZS_STATE_DIR="$HOME/.local/share/garmin-zwift-sync"
 gunicorn --workers 1 --bind 127.0.0.1:8080 'dashboard:create_app()'
 ```
 
-Open http://127.0.0.1:8080 locally. Port 8080 is an example; choose a free port. For remote use, keep loopback binding and use an authenticated SSH tunnel or an appropriately access-controlled private reverse proxy. The dashboard does not implement its own login; never expose it directly to the internet or an untrusted LAN. It is optional and may be stopped without affecting the CLI.
+Open http://127.0.0.1:8080 locally. Port 8080 is an example; choose a free port. For remote use, keep loopback binding and use an authenticated SSH tunnel or an appropriately access-controlled private reverse proxy. The dashboard does not implement its own login; never expose it directly to the internet or an untrusted LAN. Only loopback Host headers are accepted (localhost, 127.0.0.1, [::1]); use an SSH tunnel. To enable FIT downloads explicitly, set `GZS_DASHBOARD_DOWNLOADS=1` in the dashboard service environment and restart it. The download route serves only prepared jobs with recorded SDK pass, rechecks the exact output bytes against the stored SHA-256, rejects symlinks and oversized files, and returns a no-store attachment. It does not rerun SDK validation or verify remote import state. FITs contain sensitive activity data; only enable on a trusted local machine or authenticated SSH tunnel. The download option does not upload, delete or alter any activity. It is optional and may be stopped without affecting the CLI.
 
-The displayed counts refer to processing jobs, not distinct rides or remote sync status. Activity start is shown in UTC when recorded. Old jobs may have no date or SDK result. The last acquisition check records the Garmin list result and local Zwift inbox counts, not live service connectivity. Unstable files are counted separately. No remote upload is performed.
+The displayed counts refer to processing jobs, not distinct rides or remote sync status. Activity start is shown in UTC when recorded. Old jobs may have no date or SDK result. The last acquisition check records the Garmin list result and local Zwift inbox counts, not live service connectivity. Unstable files are counted separately. No remote upload is performed; the dashboard does not know whether an operator imported a file manually.
 
 To prepare or enrich an existing matched local job without any API request or notification, use:
 
@@ -61,7 +61,7 @@ python process_pending.py --local-pair /path/to/garmin.fit /path/to/zwift.fit \
   --state-dir "$HOME/.local/share/garmin-zwift-sync" --validate-sdk
 ```
 
-The optional flag requires the official SDK in the current environment. It records the actual independent validation outcome, including unavailable or failed, and exits nonzero for either. Without it, SDK validation remains unrecorded; no extra dependency is required. Existing prepared files are verified by hash and not regenerated. Local-pair mode does not update the last acquisition check. Missing or unavailable database states are shown explicitly. Resource consumption on ARM64 has not yet been measured.
+The optional flag requires the official SDK in the current environment. It records the actual independent validation outcome, including unavailable or failed, and exits nonzero for either. Without it, SDK validation remains unrecorded; no extra dependency is required. Existing prepared files are verified by hash and not regenerated. Local-pair mode does not update the last acquisition check. Missing or unavailable database states are shown explicitly. ARM64 measurements are listed below.
 
 ### Optional Telegram notifications
 
@@ -108,7 +108,7 @@ The benchmark now accepts either argument order, identifying each source using t
 
 - [x] Manual proof of concept and initial Garmin Connect import
 - [ ] Verify post-sync activity count and aggregate training load
-- [ ] Repeat controlled indoor ride and test dual heart-rate broadcast
+- [x] Repeat controlled indoor ride with heart rate in both recordings
 - [x] Initial read-only FIT inspection and candidate matching CLI
 - [x] Experimental local merge with explicit field allowlist and raw byte checks
 - [x] Reproduce the first proof of concept with the actual local merge CLI
@@ -150,4 +150,4 @@ The scanner keeps a private `scan-cache.sqlite3` containing verified Garmin time
 | Incremental cache initialization | 20.55 s | 59420 KiB |
 | Incremental cache, warm scan | 3.66 s | 35664 KiB |
 
-Both incremental-cache runs reported one already-prepared pair, zero new merges, errors, refusals or SDK failures. The final run used 74% CPU over its short duration. Warm scan time fell by approximately 90.7% relative to the original warm scan. These are individual runs, not guarantees or a controlled cold-merge comparison. Scheduled execution and a fresh ride through the complete pipeline still need review.
+Both incremental-cache runs reported one already-prepared pair, zero new merges, errors, refusals or SDK failures. The final run used 74% CPU over its short duration. Warm scan time fell by approximately 90.7% relative to the original warm scan. These are individual runs, not guarantees or a controlled cold-merge comparison. Hourly cron was observed running without errors. On 2026-12-14 the operator confirmed a new ride transferred automatically, was prepared via a manually triggered scan with zero SDK failures, and imported manually into Garmin Connect with the native metrics and virtual route visible. Daily exercise-load duplication disappeared after removal of the separately synced Zwift copy. Acute load was visually unchanged; exact post-sync stability and challenge credit remain unverified.
