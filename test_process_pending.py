@@ -21,10 +21,14 @@ class PendingTests(unittest.TestCase):
             root = Path(folder)
             g, z, report = self.make_pair(root)
             a, b = g.read_bytes(), z.read_bytes()
-            first = process(report, root)
+            new_rides = []
+            first = process(report, root, new_rides=new_rides)
             self.assertEqual(first['prepared'], 1)
+            self.assertEqual(len(new_rides), 1)
+            self.assertIn('zwift_distance_m', new_rides[0])
             with patch('process_pending.merge', side_effect=AssertionError('unexpected merge')):
-                self.assertEqual(process(report, root)['already_prepared'], 1)
+                self.assertEqual(process(report, root, new_rides=new_rides)['already_prepared'], 1)
+            self.assertEqual(len(new_rides), 1)
             self.assertEqual(g.read_bytes(), a)
             self.assertEqual(z.read_bytes(), b)
             self.assertEqual(len(list((root / 'output').glob('*.fit'))), 1)

@@ -73,7 +73,7 @@ export GZS_TELEGRAM_TOKEN_FILE="$HOME/.config/garmin-zwift-sync/telegram.key"
 export GZS_TELEGRAM_CHAT_ID="YOUR_NUMERIC_PRIVATE_CHAT_ID"
 ```
 
-Only counts of newly prepared and newly refused pairs are sent, with an explicit statement that nothing has been uploaded. Already processed jobs do not trigger repeat alerts. The notifier uses the standard library, HTTPS, a ten-second socket timeout and the official Telegram Bot API. No bot daemon, polling, file uploads, coordinates, activity IDs or physiological values. The configured chat and the notification contents are shared with Telegram when enabled. Use a private chat; public channels and groups are not supported. Delivery is best effort, without automatic retries: a failed notification or crash after job commit may result in a missed message. Do not send the token to anyone.
+Newly prepared and newly refused counts and the recorded SDK outcome of new jobs are sent, with an explicit statement that nothing has been uploaded. Set `GZS_TELEGRAM_DETAILS=1` to optionally include distance, ascent and duration for up to five new jobs per run. These activity summaries are then shared with Telegram; the default excludes metrics. Failed or missing validation is clearly marked as requiring review. Standalone recurring scan errors are not yet notified. Already processed jobs do not trigger repeat alerts. The notifier uses the standard library, HTTPS, a ten-second socket timeout and the official Telegram Bot API. No bot daemon, polling, file uploads, coordinates, activity IDs or physiological values. The configured chat and the notification contents are shared with Telegram when enabled. Use a private chat; public channels and groups are not supported. Delivery is best effort, without automatic retries: a failed notification or crash after job commit may result in a missed message. Do not send the token to anyone.
 
 ### Native Linux / Raspberry Pi trial
 
@@ -135,7 +135,7 @@ The benchmark now accepts either argument order, identifying each source using t
 - [x] Dashboard CI on synthetic state
 - [x] Optional Telegram notification module and one-shot Linux runner (awaiting new CI)
 - [x] Measure ARM64 resource usage
-- [ ] Verify live Telegram delivery
+- [x] Operator configured Telegram and reported completing the live notification setup
 
 
 ### Incremental validation cache
