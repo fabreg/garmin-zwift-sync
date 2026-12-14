@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 @unittest.skipUnless(importlib.util.find_spec('flask'), 'Optional Flask dependency not installed')
@@ -41,6 +42,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn(b'44.83 km', response.data)
         self.assertIn(b'238 m', response.data)
         self.assertIn(b'97.8%', response.data)
+        self.assertIn(b'1h 35m 03s', response.data)
         self.assertIn(b'Refused', response.data)
         self.assertIn(b'SDK not recorded', response.data)
         self.assertIn(b'Not uploaded', response.data)
@@ -54,13 +56,14 @@ class DashboardTests(unittest.TestCase):
         status = self.root / 'last-run.json'
         status.write_text(json.dumps({'completed_at': '2026-01-02T03:04:00+00:00',
                                       'outcome': 'completed', 'garmin_list_checked': True,
-                                      'zwift_ready': 1, 'zwift_waiting': 2, 'zwift_invalid': 0,
+                                      'zwift_ready': 1, 'zwift_waiting': 2, 'zwift_invalid': 0, 'zwift_empty': 3,
                                       'downloaded_or_cached': 1, 'private': 'secret'}))
         before = status.read_bytes()
         response = self.client.get('/')
         self.assertIn(b'2026-01-02 03:04 UTC', response.data)
         self.assertIn(b'List retrieved', response.data)
         self.assertIn(b'2 waiting', response.data)
+        self.assertIn(b'3 empty', response.data)
         self.assertNotIn(b'secret', response.data)
         self.assertEqual(status.read_bytes(), before)
         self.assertFalse((self.root / 'jobs.sqlite3').exists())
@@ -115,6 +118,19 @@ class DashboardTests(unittest.TestCase):
         other.write_bytes(data)
         path.symlink_to(other)
         self.assertEqual(client.get('/download/1').status_code, 404)
+
+    def test_timezone_and_private_proxy(self):
+        from dashboard import create_app
+        (self.root / 'last-run.json').write_text(json.dumps({
+            'completed_at': '2026-07-02T03:04:00+00:00', 'outcome': 'completed'}))
+        with patch.dict('os.environ', {'GZS_DASHBOARD_TIMEZONE': 'Europe/Rome',
+                                        'GZS_DASHBOARD_PROXY_HOST': 'test.example.ts.net:8443'}):
+            client = create_app(self.root).test_client()
+            self.assertIn(b'2026-07-02 05:04 CEST', client.get('/').data)
+            host = {'Host': 'test.example.ts.net:8443'}
+            self.assertEqual(client.get('/', headers=host).status_code, 403)
+            self.assertEqual(client.get('/', headers={**host, 'Tailscale-User-Login': 'test@example.invalid'}).status_code, 200)
+            self.assertEqual(client.get('/', headers={'Host': 'evil.ts.net', 'Tailscale-User-Login': 'test@example.invalid'}).status_code, 400)
 
     def test_local_stylesheet(self):
         response = self.client.get('/dashboard_static/style.css')

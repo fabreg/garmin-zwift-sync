@@ -36,3 +36,11 @@ footer { margin-top: 1.5rem; text-align: center; }
 
 .download { color: var(--accent); font-weight: 600; }
 .download:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.rides { display: grid; gap: .75rem; margin-top: 1rem; }
+.ride { min-width: 0; padding: 1rem; }
+.ride-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.ride-heading strong { font-size: 1.05rem; overflow-wrap: anywhere; }
+.ride-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: .7rem; margin: .9rem 0; }
+.ride-metrics dt { color: var(--muted); font-size: .8rem; }
+.ride-metrics dd { margin: .15rem 0; font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }

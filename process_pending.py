@@ -62,7 +62,7 @@ def sdk_status(gp, zp, dest):
 def write_run_status(state, report, outcome):
     """Publish a small atomic snapshot of the last completed scan, no IDs or paths."""
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
-    keys = ('zwift_ready', 'zwift_waiting', 'zwift_invalid', 'garmin_list_checked',
+    keys = ('zwift_ready', 'zwift_waiting', 'zwift_invalid', 'zwift_empty', 'garmin_list_checked',
             'garmin_errors', 'downloaded_or_cached', 'errors')
     data = {key: report[key] for key in keys if key in report}
     data.update(completed_at=datetime.now(timezone.utc).isoformat(), outcome=outcome)

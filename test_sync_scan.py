@@ -62,6 +62,24 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(report['zwift_waiting'], 1)
             self.assertFalse(report['garmin_list_checked'])
 
+    def test_empty_virtual_session_is_not_invalid(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'empty.fit'
+            path.write_bytes(b'placeholder')
+            os.utime(path, (1, 1))
+            (root / 'broken.fit').write_bytes(b'bad')
+            os.utime(root / 'broken.fit', (1, 1))
+            def decode(data):
+                if data == b'placeholder':
+                    return [(18, {5: 2, 6: 58})]
+                raise ValueError('invalid')
+            with patch('sync_scan.read_fit', side_effect=decode), patch('sync_scan.run_cli', side_effect=AssertionError('unexpected API call')):
+                result = scan('fake', root, root / 'state')
+            self.assertEqual(result['zwift_empty'], 1)
+            self.assertEqual(result['zwift_invalid'], 1)
+            self.assertEqual(result['zwift_ready'], 0)
+
     def test_scan_download_once_and_match(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
