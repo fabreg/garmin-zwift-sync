@@ -14,6 +14,7 @@ from fitcheck import activity, match
 from fitmerge import merge
 from sync_scan import scan, store_original, MAX_FIT
 from notify_telegram import notify
+from health_notify import notify_health
 
 # Bump whenever merge semantics or validation policy change.
 ENGINE_VERSION = '2'
@@ -217,11 +218,20 @@ def main():
                 write_run_status(args.state_dir, report, 'failed')
             except OSError:
                 pass
+            health = notify_health(args.state_dir, 'processing', ['fatal'])
+            print(json.dumps({'health_notification': health}))
         parser.exit(2, 'Local processing failed; inspect configuration privately\n')
     # Local-pair review never sends a notification or reports a live scan.
     notification = 'disabled' if args.local_pair else notify({**result, 'scan_errors': report['errors']}, rides=new_rides)
-    print(json.dumps({'scan_errors': report['errors'], **result, 'notification': notification}))
-    return 2 if failed or notification == 'failed' else 0
+    issues = [name for name, count in (('scan', report['errors']), ('processing', result['errors']),
+                                        ('sdk', result['sdk_failed'])) if count]
+    health = ('disabled' if args.local_pair else notify_health(
+        args.state_dir, 'processing', issues, checked=bool(report.get('garmin_list_checked'))
+        and bool(result['prepared'] or result['already_prepared'])
+        and bool(args.validate_sdk or args.revalidate_sdk)))
+    print(json.dumps({'scan_errors': report['errors'], **result, 'notification': notification,
+                      'health_notification': health}))
+    return 2 if failed or notification == 'failed' or health == 'failed' else 0
 
 
 if __name__ == '__main__':
