@@ -100,6 +100,8 @@ For supported export options and the official Garmin Personal API, see [FIT down
 - [ ] Validate scheduled read-only import verification
 - [x] Offline replacement decision model with synthetic tests
 - [ ] Establish supported write access and validate assisted replacement
+- [x] Optional original outdoor FIT preparation for manual Strava export
+- [ ] Real outdoor acquisition trial and authorized Strava upload
 
 ## Privacy and platform rules
 

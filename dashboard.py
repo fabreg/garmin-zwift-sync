@@ -20,9 +20,9 @@ def valid_digest(value):
     return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) is not None
 
 
-def verified_output(state, digest):
+def verified_output(state, digest, directory='output'):
     # Never follow a symlink or serve an arbitrary path. Return the exact bytes hashed.
-    folder = state / 'output'
+    folder = state / directory
     if folder.is_symlink():
         raise ValueError('Unsafe output directory')
     fd = os.open(folder / (digest + '.fit'), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -150,6 +150,28 @@ def snapshot(state, tz=timezone.utc):
         conn.close()
 
 
+def outdoor_snapshot(state, tz):
+    db = state / 'outdoor.sqlite3'
+    if not db.is_file():
+        return []
+    conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True, timeout=1)
+    try:
+        result = []
+        for aid, digest, kind, raw in conn.execute(
+                'SELECT activity_id, digest, kind, report FROM rides ORDER BY activity_id DESC LIMIT 20'):
+            details = json.loads(raw)
+            if not isinstance(details, dict) or not valid_digest(digest):
+                continue
+            result.append({'id': aid, 'kind': kind.replace('_', ' '),
+                           'start': display_time(details.get('start'), tz),
+                           'distance': metric(details, 'distance'),
+                           'duration': display_duration(metric(details, 'duration')),
+                           'ascent': metric(details, 'ascent')})
+        return result
+    finally:
+        conn.close()
+
+
 def create_app(state_dir=None, enable_downloads=None):
     app = Flask(__name__, template_folder='dashboard_templates', static_folder='dashboard_static')
     state = Path(state_dir or os.environ.get(
@@ -191,12 +213,16 @@ def create_app(state_dir=None, enable_downloads=None):
     @app.get('/')
     def index():
         try:
+            outdoor = outdoor_snapshot(state, tz)
+        except (OSError, ValueError, sqlite3.Error):
+            outdoor = None
+        try:
             state_status, counts, rows = snapshot(state, tz)
         except (sqlite3.Error, OSError):
             return render_template('index.html', state_status='unavailable',
-                                   counts=None, rows=[], run=last_run(state, tz), downloads=downloads, tz_name=tz_name), 503
+                                   counts=None, rows=[], run=last_run(state, tz), downloads=downloads, tz_name=tz_name, outdoor=outdoor), 503
         return render_template('index.html', state_status=state_status,
-                               counts=counts, rows=rows, run=last_run(state, tz), downloads=downloads, tz_name=tz_name)
+                               counts=counts, rows=rows, run=last_run(state, tz), downloads=downloads, tz_name=tz_name, outdoor=outdoor)
 
     @app.get('/download/<int:job_id>')
     def download(job_id):
@@ -214,6 +240,29 @@ def create_app(state_dir=None, enable_downloads=None):
         date = stamp[:10] if stamp else 'undated'
         return send_file(io.BytesIO(data), mimetype='application/octet-stream',
                          as_attachment=True, download_name=f'garmin-zwift-{date}-{job_id}.fit',
+                         conditional=False, etag=False, max_age=0)
+
+    @app.get('/outdoor/<int:aid>')
+    def outdoor_download(aid):
+        if not downloads or not 0 < aid <= 2**63 - 1:
+            abort(404)
+        try:
+            db = state / 'outdoor.sqlite3'
+            conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True, timeout=1)
+            try:
+                row = conn.execute('SELECT digest, report FROM rides WHERE activity_id=?', (aid,)).fetchone()
+            finally:
+                conn.close()
+            if row is None or not valid_digest(row[0]):
+                abort(404)
+            data = verified_output(state, row[0], 'outdoor')
+            details = json.loads(row[1])
+            stamp = display_time(details.get('start')) if isinstance(details, dict) else None
+            date = stamp[:10] if stamp else 'undated'
+        except (OSError, ValueError, sqlite3.Error):
+            abort(404)
+        return send_file(io.BytesIO(data), mimetype='application/octet-stream',
+                         as_attachment=True, download_name=f'garmin-outdoor-{date}-{aid}.fit',
                          conditional=False, etag=False, max_age=0)
 
     return app

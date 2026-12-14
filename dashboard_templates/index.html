@@ -77,6 +77,30 @@
         <p class="empty">No jobs to display.</p>
       {% endif %}
     </section>
+    <section class="history">
+      <h2>Outdoor activities</h2>
+      <p class="muted small">Original Garmin FITs, unchanged. Strava presence is not checked: do not upload a ride already on Strava.</p>
+      {% if downloads %}<p><a class="download" href="https://www.strava.com/upload/select" target="_blank" rel="noopener noreferrer">Open manual Strava upload</a></p>{% endif %}
+      {% if outdoor is none %}<p>Outdoor history unavailable.</p>
+      {% elif outdoor %}
+      <div class="rides">
+        {% for ride in outdoor %}
+        <article class="ride">
+          <div class="ride-heading">
+            <div><strong>{{ ride.start or 'Unknown date' }}</strong><span>{{ ride.kind }} · Original FIT</span></div>
+            {% if downloads %}<a class="refresh download" href="{{ url_for('outdoor_download', aid=ride.id) }}">Download original FIT</a>{% endif %}
+          </div>
+          <dl class="ride-metrics">
+            <div><dt>Distance</dt><dd>{{ '%.2f km'|format(ride.distance) if ride.distance is not none else '—' }}</dd></div>
+            <div><dt>Ascent</dt><dd>{{ '%.0f m'|format(ride.ascent) if ride.ascent is not none else '—' }}</dd></div>
+            <div><dt>Duration</dt><dd>{{ ride.duration or '—' }}</dd></div>
+          </dl>
+          <p class="muted small">Strava: not verified</p>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}<p class="empty">No original outdoor FITs prepared. Run the optional outdoor CLI.</p>{% endif %}
+    </section>
     <footer>Read-only dashboard · Local data · No telemetry · No automatic refresh</footer>
   </main>
 </body>
