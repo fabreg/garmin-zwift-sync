@@ -132,6 +132,17 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(client.get('/', headers={**host, 'Tailscale-User-Login': 'test@example.invalid'}).status_code, 200)
             self.assertEqual(client.get('/', headers={'Host': 'evil.ts.net', 'Tailscale-User-Login': 'test@example.invalid'}).status_code, 400)
 
+    def test_remote_verification_is_historical_and_private(self):
+        digest = 'a' * 64
+        with sqlite3.connect(self.root / 'jobs.sqlite3') as conn:
+            conn.execute('CREATE TABLE jobs (garmin TEXT, zwift TEXT, version TEXT, status TEXT, output TEXT, report TEXT)')
+            conn.execute('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?)', ('g', 'z', '2', 'prepared', digest, json.dumps({
+                'remote_verification': {'sha256': digest, 'activity_id': 123456789, 'verified_at': '2026-01-02T03:04:00+00:00'}})))
+        page = self.client.get('/').data
+        self.assertIn(b'SHA-256 verified 2026-01-02 03:04 UTC', page)
+        self.assertNotIn(digest.encode(), page)
+        self.assertNotIn(b'123456789', page)
+
     def test_local_stylesheet(self):
         response = self.client.get('/dashboard_static/style.css')
         self.assertEqual(response.status_code, 200)

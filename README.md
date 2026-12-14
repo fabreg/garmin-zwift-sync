@@ -39,7 +39,7 @@ The goal is to combine actual recorded data from both sources without inventing 
 5. Validate FIT integrity, time alignment and summary consistency.
 6. Produce a separate output FIT for manual review and optional import.
 
-The optional loopback dashboard can offer integrity-checked FIT downloads with explicit opt-in; controlled replacement in Garmin Connect remains future work. Remote writes and deletions are not implemented and must remain opt-in.
+The optional loopback dashboard can offer integrity-checked FIT downloads with explicit opt-in; controlled replacement in Garmin Connect remains future work. Remote writes and deletions are not implemented and must remain opt-in. A separate read-only verifier can compare a Garmin-downloaded FIT with a local prepared output by exact SHA-256. The second real ride's imported FIT was downloaded via the official API and its hash matched exactly.
 
 ## Proof of concept
 
@@ -96,6 +96,8 @@ For supported export options and the official Garmin Personal API, see [FIT down
 - [x] Measure resource consumption on representative ARM64 hardware
 - [x] Optional integrity-checked dashboard FIT download (local only)
 - [ ] Verify live dashboard download and post-sync replacement stability
+- [x] Exact remote FIT hash match observed on second real ride
+- [ ] Validate scheduled read-only import verification
 
 ## Privacy and platform rules
 

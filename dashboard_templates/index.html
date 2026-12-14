@@ -52,7 +52,7 @@
     {% endif %}
     <section class="history">
       <h2>Recent jobs</h2>
-      <p class="muted small">Latest 20 entries by insertion order · {{ tz_name }}. Manual imports are not verified.</p>
+      <p class="muted small">Latest 20 entries by insertion order · {{ tz_name }}. Import verification records the last exact FIT match, not live presence.</p>
       {% if downloads %}<p class="muted small">Download validated FITs for manual review and import. <a class="download" href="https://connect.garmin.com/modern/import-data" target="_blank" rel="noopener noreferrer">Open Garmin import</a>. Never import a second copy of the same ride.</p>{% endif %}
       {% if rows %}
       <div class="rides">
@@ -69,7 +69,7 @@
             <div><dt>GPS coverage</dt><dd>{{ '%.1f%%'|format(row.coverage * 100) if row.coverage is not none else '—' }}</dd></div>
           </dl>
           <p class="small">{% if row.status == 'prepared' %}Merge passed · {{ row.sdk }}{% else %}Not prepared{% endif %}</p>
-          <p class="muted small">Garmin Connect: manual import not verified · Not uploaded by tool</p>
+          {% if row.verified_at %}<p class="small prepared">Garmin Connect: Imported · SHA-256 verified {{ row.verified_at }}</p>{% else %}<p class="muted small">Garmin Connect: import not verified · Not uploaded by tool</p>{% endif %}
         </article>
         {% endfor %}
       </div>

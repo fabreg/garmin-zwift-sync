@@ -127,7 +127,12 @@ def snapshot(state, tz=timezone.utc):
                         data = parsed
                 except (ValueError, TypeError):
                     pass
+            proof = data.get('remote_verification')
+            verified_at = (display_time(proof.get('verified_at'), tz)
+                           if status == 'prepared' and isinstance(proof, dict) and valid_digest(output)
+                           and proof.get('sha256') == output else None)
             rows.append({
+                'verified_at': verified_at,
                 'download_id': job_id if status == 'prepared' and valid_digest(output) and data.get('sdk_validation') == 'passed' else None,
                 'status': status if status in ('prepared', 'refused') else 'unknown',
                 'version': version,
