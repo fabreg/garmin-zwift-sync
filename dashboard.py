@@ -191,7 +191,7 @@ def create_app(state_dir=None, enable_downloads=None):
             return render_template('index.html', state_status='unavailable',
                                    counts=None, rows=[], run=last_run(state, tz), downloads=downloads, tz_name=tz_name), 503
         return render_template('index.html', state_status=state_status,
-                               counts=counts, rows=rows, run=last_run(state), downloads=downloads)
+                               counts=counts, rows=rows, run=last_run(state, tz), downloads=downloads, tz_name=tz_name)
 
     @app.get('/download/<int:job_id>')
     def download(job_id):
