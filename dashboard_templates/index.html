@@ -35,7 +35,7 @@
         <p class="muted small">{{ run.completed_at }} · {{ {'completed': 'Completed', 'issues': 'Completed with issues', 'failed': 'Failed'}[run.outcome] }}</p>
         <div class="stats sources">
           <article><span>Garmin Personal API</span><strong>{{ run.garmin }}</strong><p class="muted small">{{ run.cached if run.cached is not none else '—' }} indoor FITs retrieved or cached</p></article>
-          <article><span>Zwift local inbox</span><strong>{{ run.ready if run.ready is not none else '—' }} ready</strong><p class="muted small">{{ run.waiting if run.waiting is not none else '—' }} waiting · {{ run.invalid if run.invalid is not none else '—' }} invalid</p></article>
+          <article><span>Zwift local inbox</span><strong>{{ run.ready if run.ready is not none else '—' }} ready</strong><p class="muted small">{{ run.waiting if run.waiting is not none else '—' }} waiting · {{ run.empty if run.empty is not none else '—' }} empty · {{ run.invalid if run.invalid is not none else '—' }} invalid / unsupported</p></article>
         </div>
       {% else %}
         <p class="muted">No recorded acquisition check yet.</p>
@@ -52,29 +52,26 @@
     {% endif %}
     <section class="history">
       <h2>Recent jobs</h2>
-      <p class="muted small">Latest 20 entries by insertion order. No remote uploads are performed.</p>
+      <p class="muted small">Latest 20 entries by insertion order · {{ tz_name }}. Manual imports are not verified.</p>
       {% if downloads %}<p class="muted small">Download validated FITs for manual review and import. <a class="download" href="https://connect.garmin.com/modern/import-data" target="_blank" rel="noopener noreferrer">Open Garmin import</a>. Never import a second copy of the same ride.</p>{% endif %}
       {% if rows %}
-      <div class="table-wrap">
-      <table>
-        <thead><tr><th scope="col">Activity start (UTC)</th><th scope="col">Status</th><th scope="col">Distance</th><th scope="col">Ascent</th><th scope="col">Duration</th><th scope="col">GPS coverage</th><th scope="col">FIT validation</th><th scope="col">Remote sync</th><th scope="col">Engine</th>{% if downloads %}<th scope="col">Download</th>{% endif %}</tr></thead>
-        <tbody>
+      <div class="rides">
         {% for row in rows %}
-          <tr>
-            <td>{{ row.activity_start or '—' }}</td>
-            <td><span class="status {{ row.status }}">{{ {'prepared': 'Prepared', 'refused': 'Refused', 'unknown': 'Unknown'}[row.status] }}</span></td>
-            <td>{{ '%.2f km'|format(row.distance) if row.distance is not none else '—' }}</td>
-            <td>{{ '%.0f m'|format(row.ascent) if row.ascent is not none else '—' }}</td>
-            <td>{{ '%.1f min'|format(row.duration / 60) if row.duration is not none else '—' }}</td>
-            <td>{{ '%.1f%%'|format(row.coverage * 100) if row.coverage is not none else '—' }}</td>
-            <td>{% if row.status == 'prepared' %}Merge passed · {{ row.sdk }}{% else %}Not prepared{% endif %}</td>
-            <td>Not uploaded by tool</td>
-            <td>{{ row.version }}</td>
-            {% if downloads %}<td>{% if row.download_id %}<a class="download" href="{{ url_for('download', job_id=row.download_id) }}">Download FIT</a>{% else %}—{% endif %}</td>{% endif %}
-          </tr>
+        <article class="ride">
+          <div class="ride-heading">
+            <div><strong>{{ row.activity_start or 'Unknown date' }}</strong><span>Engine {{ row.version }} · <b class="status {{ row.status }}">{{ {'prepared': 'Prepared', 'refused': 'Refused', 'unknown': 'Unknown'}[row.status] }}</b></span></div>
+            {% if downloads and row.download_id %}<a class="refresh download" href="{{ url_for('download', job_id=row.download_id) }}">Download FIT</a>{% endif %}
+          </div>
+          <dl class="ride-metrics">
+            <div><dt>Distance</dt><dd>{{ '%.2f km'|format(row.distance) if row.distance is not none else '—' }}</dd></div>
+            <div><dt>Ascent</dt><dd>{{ '%.0f m'|format(row.ascent) if row.ascent is not none else '—' }}</dd></div>
+            <div><dt>Duration</dt><dd>{{ row.duration or '—' }}</dd></div>
+            <div><dt>GPS coverage</dt><dd>{{ '%.1f%%'|format(row.coverage * 100) if row.coverage is not none else '—' }}</dd></div>
+          </dl>
+          <p class="small">{% if row.status == 'prepared' %}Merge passed · {{ row.sdk }}{% else %}Not prepared{% endif %}</p>
+          <p class="muted small">Garmin Connect: manual import not verified · Not uploaded by tool</p>
+        </article>
         {% endfor %}
-        </tbody>
-      </table>
       </div>
       {% else %}
         <p class="empty">No jobs to display.</p>

@@ -1,5 +1,6 @@
 """Optional read-only local dashboard. Does not start the sync engine."""
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 import json
 import hashlib
 import io
@@ -58,25 +59,33 @@ def metric(data, key, divisor=1):
     return value / divisor
 
 
-def display_time(value):
+def display_time(value, tz=timezone.utc):
     if not isinstance(value, str):
         return None
     try:
         stamp = datetime.fromisoformat(value)
         if stamp.tzinfo is None:
             return None
-        return stamp.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+        return stamp.astimezone(tz).strftime('%Y-%m-%d %H:%M %Z')
     except (ValueError, OverflowError):
         return None
 
 
-def last_run(state):
+def display_duration(seconds):
+    if seconds is None:
+        return None
+    hours, remainder = divmod(round(seconds), 3600)
+    minutes, seconds = divmod(remainder, 60)
+    return f'{hours}h {minutes:02d}m {seconds:02d}s'
+
+
+def last_run(state, tz=timezone.utc):
     try:
         with (state / 'last-run.json').open() as stream:
             data = json.loads(stream.read(8192))
         if not isinstance(data, dict):
             return None
-        stamp = display_time(data.get('completed_at'))
+        stamp = display_time(data.get('completed_at'), tz)
         if not stamp or data.get('outcome') not in ('completed', 'issues', 'failed'):
             return None
     except (OSError, ValueError):
@@ -90,10 +99,10 @@ def last_run(state):
         garmin = 'List retrieved; FIT retrieval or read issues'
     return {'completed_at': stamp, 'outcome': data['outcome'], 'garmin': garmin,
             'ready': count('zwift_ready'), 'waiting': count('zwift_waiting'),
-            'invalid': count('zwift_invalid'), 'cached': count('downloaded_or_cached')}
+            'invalid': count('zwift_invalid'), 'empty': count('zwift_empty'), 'cached': count('downloaded_or_cached')}
 
 
-def snapshot(state):
+def snapshot(state, tz=timezone.utc):
     db = state / 'jobs.sqlite3'
     empty = {'prepared': 0, 'refused': 0, 'other': 0}
     if not db.is_file():
@@ -122,13 +131,13 @@ def snapshot(state):
                 'download_id': job_id if status == 'prepared' and valid_digest(output) and data.get('sdk_validation') == 'passed' else None,
                 'status': status if status in ('prepared', 'refused') else 'unknown',
                 'version': version,
-                'activity_start': display_time(data.get('activity_start_utc')),
+                'activity_start': display_time(data.get('activity_start_utc'), tz),
                 'sdk': {'passed': 'SDK passed', 'failed': 'SDK failed',
                         'unavailable': 'SDK unavailable'}.get(data.get('sdk_validation'), 'SDK not recorded')
                         if isinstance(data.get('sdk_validation'), str) else 'SDK not recorded',
                 'distance': metric(data, 'zwift_distance_m', 1000),
                 'ascent': metric(data, 'zwift_ascent_m'),
-                'duration': metric(data, 'garmin_timer_seconds'),
+                'duration': display_duration(metric(data, 'garmin_timer_seconds')),
                 'coverage': metric(data, 'route_coverage'),
             })
         return 'ready', counts, rows
@@ -144,9 +153,22 @@ def create_app(state_dir=None, enable_downloads=None):
     downloads = (os.environ.get('GZS_DASHBOARD_DOWNLOADS') == '1'
                  if enable_downloads is None else enable_downloads)
 
+    tz_name = os.environ.get('GZS_DASHBOARD_TIMEZONE', 'UTC')
+    tz = ZoneInfo(tz_name)
+    # Explicit optional private proxy hostname; no wildcard or forwarded-host trust.
+    proxy_host = os.environ.get('GZS_DASHBOARD_PROXY_HOST', '').lower()
+    if proxy_host and not re.fullmatch(r'[a-z0-9][a-z0-9.-]*\.ts\.net(?::[0-9]{1,5})?', proxy_host):
+        raise ValueError('Expected exact Tailscale Serve hostname, optionally with port')
+
     @app.before_request
     def local_host_only():
         # Protect the unauthenticated loopback dashboard from DNS rebinding.
+        if proxy_host and request.host.lower() == proxy_host:
+            # Serve supplies this header for user-authenticated tailnet requests.
+            # Loopback binding is mandatory; local processes remain trusted.
+            if not request.headers.get('Tailscale-User-Login'):
+                abort(403)
+            return
         if request.host.split(':', 1)[0] not in ('127.0.0.1', 'localhost') and not re.fullmatch(r'\[::1\](?::[0-9]+)?', request.host):
             abort(400)
 
@@ -164,12 +186,12 @@ def create_app(state_dir=None, enable_downloads=None):
     @app.get('/')
     def index():
         try:
-            state_status, counts, rows = snapshot(state)
+            state_status, counts, rows = snapshot(state, tz)
         except (sqlite3.Error, OSError):
             return render_template('index.html', state_status='unavailable',
-                                   counts=None, rows=[], run=last_run(state), downloads=downloads), 503
+                                   counts=None, rows=[], run=last_run(state, tz), downloads=downloads, tz_name=tz_name), 503
         return render_template('index.html', state_status=state_status,
-                               counts=counts, rows=rows, run=last_run(state), downloads=downloads)
+                               counts=counts, rows=rows, run=last_run(state, tz), downloads=downloads, tz_name=tz_name)
 
     @app.get('/download/<int:job_id>')
     def download(job_id):

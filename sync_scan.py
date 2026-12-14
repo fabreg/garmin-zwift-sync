@@ -118,7 +118,7 @@ def scan(executable, zwift_folder, state, limit=20):
 
 def _scan(executable, zwift_folder, state, limit, db, version):
     report = {'downloaded_or_cached': 0, 'matches': [], 'skipped': 0, 'errors': 0,
-              'zwift_ready': 0, 'zwift_waiting': 0, 'zwift_invalid': 0,
+              'zwift_ready': 0, 'zwift_waiting': 0, 'zwift_invalid': 0, 'zwift_empty': 0,
               'garmin_list_checked': False, 'garmin_errors': 0}
     zwift = {}
     for path in sorted(zwift_folder.glob('*.fit')):
@@ -135,7 +135,13 @@ def _scan(executable, zwift_folder, state, limit, db, version):
             if (first.st_size, first.st_mtime_ns) != (second.st_size, second.st_mtime_ns):
                 report['zwift_waiting'] += 1
                 continue
-            parsed = activity_rows(read_fit(data))
+            rows = read_fit(data)
+            sessions = [fields for number, fields in rows if number == 18]
+            if (len(sessions) == 1 and sessions[0].get(5) == 2 and sessions[0].get(6) == 58
+                    and not any(n == 20 and 253 in v for n, v in rows)):
+                report['zwift_empty'] += 1
+                continue
+            parsed = activity_rows(rows)
             if parsed[0].get(6) == 58:
                 original = store_original(state / 'zwift', data)
                 zwift[original.stem] = parsed
