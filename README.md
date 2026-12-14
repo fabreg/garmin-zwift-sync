@@ -98,6 +98,8 @@ For supported export options and the official Garmin Personal API, see [FIT down
 - [ ] Verify live dashboard download and post-sync replacement stability
 - [x] Exact remote FIT hash match observed on second real ride
 - [ ] Validate scheduled read-only import verification
+- [x] Offline replacement decision model with synthetic tests
+- [ ] Establish supported write access and validate assisted replacement
 
 ## Privacy and platform rules
 
@@ -115,4 +117,4 @@ MIT. See [LICENSE](LICENSE).
 
 ## Experimental development
 
-See the [experimental features guide](docs/experimental.md) for the local merge, independent SDK checker, SQLite processing and optional Flask dashboard. Remote account writes remain unsupported.
+See the [experimental features guide](docs/experimental.md) for the local merge, independent SDK checker, SQLite processing and optional Flask dashboard. Remote account writes remain unsupported. See the [offline replacement plan](docs/replacement-plan.md) for the synthetic decision model and prerequisites.
