@@ -23,7 +23,7 @@ python -m pip install garmin-fit-sdk
 python sdkcheck.py /path/to/garmin.fit /path/to/zwift.fit /path/to/merged.fit
 ```
 
-The independent decoder checks FIT integrity, selected native session and record fields, virtual totals, activity classification and GPS provenance. The command prints only pass/fail results, not coordinates or account/device identifiers. It complements (not replaces) raw developer-byte preservation checks. CI installs the SDK for a synthetic merge test. One real single-lap pair passed 28 SDK checks with no failures. A fresh Garmin Connect import and real multi-lap validation remain pending. A real Zwift original exposed a compatibility issue: the FIT protocol permits a zero optional 14-byte header CRC, but the Python SDK integrity method rejects it. The validator checks the original file length and final CRC before normalizing only a memory copy of such an input; all activity data bytes remain unchanged. Other invalid CRCs are rejected. Validation errors identify the source role.
+The independent decoder checks FIT integrity, selected native session and record fields, virtual totals, activity classification and GPS provenance. The command prints only pass/fail results, not coordinates or account/device identifiers. It complements (not replaces) raw developer-byte preservation checks. CI installs the SDK for a synthetic merge test. One real single-lap pair passed 28 SDK checks with no failures. Subsequent real manual Garmin Connect imports and exact SHA-256 verification have succeeded on one setup; real multi-lap validation remains pending. A real Zwift original exposed a compatibility issue: the FIT protocol permits a zero optional 14-byte header CRC, but the Python SDK integrity method rejects it. The validator checks the original file length and final CRC before normalizing only a memory copy of such an input; all activity data bytes remain unchanged. Other invalid CRCs are rejected. Validation errors identify the source role.
 
 ### One-shot scheduled preparation (experimental)
 
@@ -87,7 +87,9 @@ With both original FITs accessible locally:
 python3 benchmark.py /path/to/garmin.fit /path/to/zwift.fit
 ```
 
-This reports wall time, process CPU time, peak RSS in MiB, architecture, Python version and input/output sizes. It runs a full merge in memory without saving an output, contacting external APIs or printing private activity metrics. Run on the Debian desktop first, then on Raspberry Pi before enabling scheduling. A benchmark of the isolated merge does not measure acquisition or dashboard costs; use the native setup guide for full-run measurement. ### First measured result (2026-12-11)
+This reports wall time, process CPU time, peak RSS in MiB, architecture, Python version and input/output sizes. It runs a full merge in memory without saving an output, contacting external APIs or printing private activity metrics. Run on the Debian desktop first, then on Raspberry Pi before enabling scheduling. A benchmark of the isolated merge does not measure acquisition or dashboard costs; use the native setup guide for full-run measurement.
+
+### First measured result (2026-12-11)
 
 User-reported benchmark on Debian x86_64, Python 3.13.5, using two original FITs from the same roughly 95-minute indoor ride. Tested the local merge implementation before automatic source-order detection was added.
 
@@ -114,7 +116,7 @@ The benchmark now accepts either argument order, identifying each source using t
 - [x] Reproduce the first proof of concept with the actual local merge CLI
 - [x] Add optional independent Garmin SDK checker and synthetic CI test
 - [x] SDK CI on synthetic input
-- [x] Restricted multi-lap implementation and synthetic regression tests (new CI pending)
+- [x] Restricted multi-lap implementation and synthetic regression tests
 - [x] Single real pair validated with official SDK
 - [ ] Validate real multi-lap rides
 - [x] Initial synthetic inspection/matching tests
@@ -133,7 +135,7 @@ The benchmark now accepts either argument order, identifying each source using t
 - [ ] Package for Linux, macOS and Raspberry Pi with Docker
 - [x] Initial optional read-only Flask dashboard
 - [x] Dashboard CI on synthetic state
-- [x] Optional Telegram notification module and one-shot Linux runner (awaiting new CI)
+- [x] Optional Telegram notification module and one-shot Linux runner
 - [x] Measure ARM64 resource usage
 - [x] Operator configured Telegram and reported completing the live notification setup
 

@@ -9,8 +9,18 @@ exports/
 downloads/
 output/
 screenshots/
+garmin/
+zwift/
+zwift-inbox/
+state/
+last-run.json
+last-verify.json
+health-*.json
+logrotate.state
+run.lock
 *.sqlite*
 *.log
+*.log.*
 
 # Credentials
 .env

@@ -2,7 +2,11 @@
 
 Combine two recordings of the same indoor cycling session into a single FIT activity, retaining native Garmin training metrics and adding the virtual route recorded by Zwift.
 
-**Status: experimental alpha development. Local FIT matching, merge preparation, SQLite history and an optional dashboard are implemented. Automatic remote account synchronization is not implemented.**
+**Status: v0.1.0-alpha — first public prerelease candidate.** Local preparation and read-only verification are implemented. Garmin Connect import/replacement is manual; no account uploads or deletions are implemented.
+
+**[Quick start](docs/quick-start.md)** · [Changelog](CHANGELOG.md) · [Native Linux/Raspberry Pi setup](docs/native-setup.md) · [Security and privacy](SECURITY.md)
+
+Start with two local original FIT files. No API credentials, dashboard or background service are needed to try the core.
 
 ## Design principles
 
@@ -10,14 +14,14 @@ Combine two recordings of the same indoor cycling session into a single FIT acti
 
 - Designed for small home servers, including Raspberry Pi, without mandatory resident application processes.
 - Local processing and storage; no mandatory hosted backend or telemetry.
-- Native Python installation first, with optional Docker and an optional Flask dashboard.
+- Native Python installation, with an optional Flask dashboard. Docker packaging is planned, not included in this alpha.
 - Plain HTML/CSS, SQLite and scheduled CLI runs instead of heavy frontend frameworks or worker stacks.
 
 See [architecture and resource targets](docs/architecture.md). These are project goals, not measured performance claims.
 
 ## Dashboard preview
 
-Optional Flask dashboard in dark mode, before the first local processing run.
+Early preview of the optional Flask dashboard in dark mode, with no personal activity data. The current dashboard also shows import verification and operational status.
 
 ![Garmin Zwift Sync dashboard in dark mode](docs/assets/dashboard-dark.webp)
 
@@ -30,7 +34,7 @@ When riding indoors with a Garmin cycling computer and Zwift, each application r
 
 The goal is to combine actual recorded data from both sources without inventing measurements, duplicating rides or misrepresenting virtual cycling as outdoor cycling.
 
-## Proposed workflow
+## Workflow
 
 1. Save the same ride in Zwift and on a Garmin device.
 2. Obtain both original FIT files and keep immutable local backups.
@@ -45,7 +49,7 @@ The optional loopback dashboard can offer integrity-checked FIT downloads with e
 
 A manually merged activity from an Edge 840 and Zwift was successfully imported into Garmin Connect. The activity displayed the virtual map, distance and elevation together with native training effect, exercise load, heart rate, stamina, performance condition and Connect IQ data. Challenge counters were consistent with the replacement, and the displayed acute training load did not change immediately after import.
 
-A second controlled ride on 2026-12-14 completed automatic Mac-to-Pi transfer, live Garmin retrieval, local matching and SDK validation (manually triggered scheduled runner), followed by successful manual replacement in Garmin Connect. The operator confirmed route, distance, ascent, native exercise load, training effect, stamina, nutrition/hydration and Connect IQ fields in the imported activity. The daily exercise-load chart showed one contribution after duplicate removal, with no visible acute-load change. Existing challenge progress remained visible, but eligibility and post-device-sync aggregate stability are not established. These two rides are not proof of compatibility across devices. No personal FITs or screenshots are published.
+A second controlled ride on 2026-12-14 completed automatic Mac-to-Pi transfer, live Garmin retrieval, local matching and SDK validation (manually triggered scheduled runner), followed by successful manual replacement in Garmin Connect. The operator confirmed route, distance, ascent, native exercise load, training effect, stamina, nutrition/hydration and Connect IQ fields in the imported activity. The daily exercise-load chart showed one contribution after duplicate removal, with no visible acute-load change. Existing challenge progress remained visible, but eligibility and post-device-sync aggregate stability are not established. A subsequent real indoor ride was also prepared automatically with SDK validation and its manually imported FIT was independently verified by exact SHA-256. The combined processing/verification command was tested on the Raspberry Pi with no reported errors. These trials are not proof of compatibility across devices or post-device-sync aggregate stability. No personal FITs or screenshots are published.
 
 Initial test environment: Edge 840, Venu 4, KICKR CORE 2, Zwift on macOS and Garmin Connect. Both recordings contained matching average and maximum heart rate on the second ride; the exact broadcast transport was not independently verified.
 
@@ -95,9 +99,12 @@ For supported export options and the official Garmin Personal API, see [FIT down
 - [x] Local real-pair preparation, duplicate-job prevention and dashboard display
 - [x] Measure resource consumption on representative ARM64 hardware
 - [x] Optional integrity-checked dashboard FIT download (local only)
-- [ ] Verify live dashboard download and post-sync replacement stability
+- [x] Verify live dashboard display and local FIT downloads
+- [ ] Verify post-sync replacement stability
 - [x] Exact remote FIT hash match observed on second real ride
-- [ ] Validate scheduled read-only import verification on the live Raspberry Pi
+- [x] Observe scheduled exact import verification on the live Raspberry Pi
+- [x] Smoke-test the combined runner manually on the live Raspberry Pi
+- [ ] Confirm the migrated single-cron configuration during an unattended run
 - [x] Optional combined read-only processing and verification with a single activity list per cycle
 - [x] Dashboard verification history, notification outcomes and disk-space warning
 - [x] Document private log rotation and migration from separate cron entries
