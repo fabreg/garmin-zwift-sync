@@ -1,4 +1,9 @@
 import importlib.util
+import hashlib
+import json
+import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -89,6 +94,37 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual([lap['avg_power'] for lap in laps],[130,170])
             self.assertEqual([lap['total_ascent'] for lap in laps],[15,15])
             self.assertEqual([lap['sub_sport'] for lap in laps],[58,58])
+
+    @unittest.skipUnless(importlib.util.find_spec('garmin_fit_sdk'), 'Optional Garmin SDK not installed')
+    def test_release_quick_start_local_pair(self):
+        # Exercise the documented entry point, including real SDK validation,
+        # immutable sources and idempotent second invocation. No account data.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            garmin, zwift = root / 'garmin.fit', root / 'zwift.fit'
+            a, b = fixture(developer=False), fixture(virtual=True, shift=3)
+            garmin.write_bytes(a)
+            zwift.write_bytes(b)
+            state = root / 'state'
+            command = [sys.executable, str(Path(__file__).with_name('process_pending.py')),
+                       '--local-pair', str(garmin), str(zwift), '--state-dir', str(state), '--validate-sdk']
+            first = subprocess.run(command, capture_output=True, text=True, timeout=30, check=True)
+            counts = json.loads(first.stdout)
+            self.assertEqual(counts['prepared'], 1)
+            self.assertEqual(counts['sdk_failed'], 0)
+            output, = (state / 'output').glob('*.fit')
+            self.assertEqual(output.stem, hashlib.sha256(output.read_bytes()).hexdigest())
+            self.assertEqual((state / 'garmin' / (hashlib.sha256(a).hexdigest()+'.fit')).read_bytes(), a)
+            self.assertEqual((state / 'zwift' / (hashlib.sha256(b).hexdigest()+'.fit')).read_bytes(), b)
+            self.assertEqual(garmin.read_bytes(), a)
+            self.assertEqual(zwift.read_bytes(), b)
+            second = subprocess.run(command, capture_output=True, text=True, timeout=30, check=True)
+            self.assertEqual(json.loads(second.stdout)['already_prepared'], 1)
+            with sqlite3.connect(state / 'jobs.sqlite3') as conn:
+                report, = conn.execute('SELECT report FROM jobs').fetchone()
+                self.assertEqual(json.loads(report)['sdk_validation'], 'passed')
+            self.assertFalse((state / 'last-run.json').exists())
+            self.assertFalse((state / 'last-verify.json').exists())
 
 
 if __name__ == '__main__':

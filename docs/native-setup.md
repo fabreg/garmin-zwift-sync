@@ -8,7 +8,7 @@ Python 3.10+, git, util-linux (flock), and the separately installed Garmin Perso
 
 ## Manual run
 
-From a checkout of the experimental branch:
+From a release checkout (see [quick start](quick-start.md)):
 
 ```sh
 umask 077
