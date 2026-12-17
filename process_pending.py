@@ -18,7 +18,7 @@ from health_notify import notify_health
 from run_status import write_status
 
 # Bump whenever merge semantics or validation policy change.
-ENGINE_VERSION = '2'
+ENGINE_VERSION = '3'
 
 
 def digest_ok(value):
@@ -171,7 +171,8 @@ def process(report, state, validate_sdk=False, force_sdk=False, new_rides=None):
             # Collect only committed new jobs; never send raw records or identifiers.
             if new_rides is not None:
                 new_rides.append({k: details[k] for k in (
-                    'sdk_validation', 'zwift_distance_m', 'zwift_ascent_m',
+                    'sdk_validation', 'distance_m', 'distance_source',
+                    'zwift_distance_m', 'zwift_ascent_m',
                     'garmin_timer_seconds') if k in details})
     finally:
         connection.close()

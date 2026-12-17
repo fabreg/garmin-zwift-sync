@@ -32,10 +32,10 @@ def message(counts, rides=None, include_details=False):
             if include_details:
                 metrics = []
                 for key, factor, label, unit in (
-                    ('zwift_distance_m', 1000, 'Distance', 'km'),
+                    ('distance_m', 1000, 'Distance', 'km'),
                     ('zwift_ascent_m', 1, 'Ascent', 'm'),
                     ('garmin_timer_seconds', 60, 'Duration', 'min')):
-                    value = ride.get(key)
+                    value = ride.get('distance_m', ride.get('zwift_distance_m')) if key == 'distance_m' else ride.get(key)
                     if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
                         if key == 'garmin_timer_seconds':
                             seconds = int(round(value))

@@ -169,7 +169,8 @@ def snapshot(state, tz=timezone.utc):
                 'sdk': {'passed': 'SDK passed', 'failed': 'SDK failed',
                         'unavailable': 'SDK unavailable'}.get(data.get('sdk_validation'), 'SDK not recorded')
                         if isinstance(data.get('sdk_validation'), str) else 'SDK not recorded',
-                'distance': metric(data, 'zwift_distance_m', 1000),
+                'distance': (metric(data, 'distance_m', 1000) if data.get('distance_m') is not None
+                             else metric(data, 'zwift_distance_m', 1000)),
                 'ascent': metric(data, 'zwift_ascent_m'),
                 'duration': display_duration(metric(data, 'garmin_timer_seconds')),
                 'coverage': metric(data, 'route_coverage'),

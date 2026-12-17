@@ -16,7 +16,7 @@ NATIVE_SESSION = (
     'training_load_peak', 'total_calories',
 )
 NATIVE_RECORD = ('timestamp', 'heart_rate', 'power', 'cadence', 'temperature')
-VIRTUAL_TOTALS = ('total_distance', 'total_ascent', 'total_descent')
+VIRTUAL_TOTALS = ('total_ascent', 'total_descent')
 
 
 def sdk_bytes(data):
@@ -84,6 +84,19 @@ def compare(edge, zwift, merged):
             failures.append('missing Zwift total: ' + field)
         else:
             equal('virtual session: ' + field, zs[field], ms.get(field))
+    if 'total_distance' not in zs:
+        failures.append('missing Zwift total: total_distance')
+    else:
+        garmin_distance = es.get('total_distance')
+        expected_distance = (
+            max(garmin_distance, zs['total_distance'])
+            if garmin_distance is not None
+            else zs['total_distance']
+        )
+        equal('merged session: total_distance', expected_distance, ms.get('total_distance'))
+        if garmin_distance is not None and garmin_distance > zs['total_distance']:
+            equal('native record stream: distance',
+                  [r.get('distance') for r in er], [r.get('distance') for r in mr])
     equal('native record count', len(er), len(mr))
     for field in NATIVE_RECORD:
         equal('native record stream: ' + field,

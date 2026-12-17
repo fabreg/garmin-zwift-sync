@@ -8,8 +8,10 @@ from fitmerge import merge
 from test_fitcheck import definition
 
 
-def fixture(virtual=False, shift=0, laps=1, truncated=False, developer=True, exact_laps=False, descent=20):
+def fixture(virtual=False, shift=0, laps=1, truncated=False, developer=True, exact_laps=False, descent=20, distance_step=100):
     rng = random.Random(7)
+    total_distance = 149 * distance_step
+    speed = max(1500, distance_step * 15)
     body = definition(0, 0, [(0, 1, 0), (1, 2, 132)])
     body += b'\x00' + struct.pack('<BH', 4, 260 if virtual else 1)
     fields = [(253, 4, 134), (7, 2, 132), (4, 1, 2), (3, 1, 2),
@@ -26,7 +28,7 @@ def fixture(virtual=False, shift=0, laps=1, truncated=False, developer=True, exa
     for i in range(150):
         body += b'\x01' + struct.pack('<IHBBIH', 1000000+i+shift,
                                     rng.randrange(50,350), rng.randrange(50,110),
-                                    130 if not virtual else 0, i*100, 1500)
+                                    130 if not virtual else 0, i*distance_step, speed)
         if virtual:
             coordinate = 0x7fffffff if truncated and i < 20 else 10000+i
             body += struct.pack('<iiH', coordinate, 20000+i, 2500+i)
@@ -36,8 +38,8 @@ def fixture(virtual=False, shift=0, laps=1, truncated=False, developer=True, exa
           (15, 2, 132), (22, 2, 132), (23, 2, 132), (24, 1, 2),
           (26, 2, 132)]
     body += definition(2, 18, sf) + b'\x02' + struct.pack(
-        '<BBIIHHHBH', 2, 58 if virtual else 6, 150000, 14900,
-        1500, 30 if virtual else 65535, descent if virtual else 65535,
+        '<BBIIHHHBH', 2, 58 if virtual else 6, 150000, total_distance,
+        speed, 30 if virtual else 65535, descent if virtual else 65535,
         0 if virtual else 33, laps)
     if exact_laps:
         if laps != 2:
@@ -47,10 +49,10 @@ def fixture(virtual=False, shift=0, laps=1, truncated=False, developer=True, exa
         for first,last,hr,power in [(0,75,120,130),(75,149,140,170)]:
             body += b'\x03' + struct.pack('<IIIIBH',1000000+first+shift,
                                            1000000+last+shift,75000,
-                                           14900,hr,power)
+                                           (last-first)*distance_step,hr,power)
     else:
         for _ in range(laps):
-            body += definition(3, 19, [(9, 4, 134)]) + b'\x03' + struct.pack('<I',14900)
+            body += definition(3, 19, [(9, 4, 134)]) + b'\x03' + struct.pack('<I',total_distance)
     head = struct.pack('<BBHI4s',12,0x20,0,len(body),b'.FIT')
     raw = head + body
     return raw + struct.pack('<H',crc(raw))
@@ -138,6 +140,62 @@ class MergeTests(unittest.TestCase):
         a,b = fixture(),fixture(virtual=True,shift=3)
         with self.assertRaises(ValueError):
             merge(a,b,{'candidate': True,'zwift_minus_garmin_seconds': 4})
+
+    def test_merge_prefers_garmin_distance_when_greater(self):
+        a = fixture(distance_step=120)
+        b = fixture(virtual=True, shift=3, distance_step=100)
+        out, report = merge(a, b, alignment(a, b))
+        self.assertEqual(crc(out), 0)
+        self.assertEqual(report['distance_source'], 'garmin')
+        self.assertEqual(report['distance_m'], 178.8)
+        self.assertEqual(report['garmin_distance_m'], 178.8)
+        self.assertEqual(report['zwift_distance_m'], 149.0)
+        _, original = decode(a)
+        _, merged = decode(out)
+        for old, new in zip(original, merged):
+            if old.definition.number == 18:
+                self.assertEqual(new.integer(9), 17880)
+                self.assertEqual(new.integer(6), 58)
+                self.assertEqual(new.integer(22), 30)
+                self.assertEqual(new.integer(38), 10149)
+            elif old.definition.number == 19:
+                self.assertEqual(new.integer(9), 17880)
+                self.assertEqual(new.integer(39), 58)
+            elif old.definition.number == 20:
+                self.assertEqual(new.integer(5), old.integer(5))
+                self.assertEqual(new.integer(6), old.integer(6))
+                self.assertIsNotNone(new.integer(0))
+                self.assertIsNotNone(new.integer(2))
+
+    def test_merge_prefers_zwift_distance_when_greater(self):
+        a = fixture(distance_step=80)
+        b = fixture(virtual=True, shift=3, distance_step=100)
+        out, report = merge(a, b, alignment(a, b))
+        self.assertEqual(crc(out), 0)
+        self.assertEqual(report['distance_source'], 'zwift')
+        self.assertEqual(report['distance_m'], 149.0)
+        self.assertEqual(report['garmin_distance_m'], 119.2)
+        self.assertEqual(report['zwift_distance_m'], 149.0)
+        _, merged = decode(out)
+        sessions = [m for m in merged if m.definition.number == 18]
+        records = [m for m in merged if m.definition.number == 20]
+        self.assertEqual(sessions[0].integer(9), 14900)
+        self.assertEqual(records[-1].integer(5), 14900)
+        self.assertEqual(records[-1].integer(6), 1500)
+
+    def test_two_exact_laps_preserve_garmin_distance_when_greater(self):
+        a = fixture(laps=2, exact_laps=True, distance_step=120)
+        b = fixture(virtual=True, shift=3, descent=0, distance_step=100)
+        out, report = merge(a, b, alignment(a, b))
+        self.assertEqual(report['distance_source'], 'garmin')
+        self.assertTrue(report['lap_elevation_reconciled'])
+        _, rows = decode(out)
+        session = [m for m in rows if m.definition.number == 18][0]
+        laps = [m for m in rows if m.definition.number == 19]
+        self.assertEqual(session.integer(9), 17880)
+        self.assertEqual([m.integer(9) for m in laps], [9000, 8880])
+        self.assertEqual([m.integer(21) for m in laps], [15, 15])
+        self.assertEqual([m.integer(22) for m in laps], [0, 0])
 
 
 if __name__ == '__main__':

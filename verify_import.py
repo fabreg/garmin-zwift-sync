@@ -67,7 +67,7 @@ def verify(state, executable, limit=20, activity_id=None, activities=None):
                 # Metadata only limits requests; it never establishes identity.
                 # GMT is optional; when present use it to avoid unrelated rides.
                 def nearby(details):
-                    expected = details.get('zwift_distance_m')
+                    expected = details.get('distance_m', details.get('zwift_distance_m'))
                     if type(expected) not in (int, float) or not math.isfinite(expected) or abs(expected-distance) > 20:
                         return False
                     stamp = row.get('startTimeGMT')

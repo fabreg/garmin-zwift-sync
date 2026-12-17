@@ -59,6 +59,30 @@ class ComparisonTests(unittest.TestCase):
         self.assertFalse(result['ok'])
         self.assertIn('native record stream: power', result['failures'])
 
+    def test_accepts_garmin_distance_when_greater(self):
+        edge = ({'sport': 2, 'sub_sport': 6, 'total_distance': 180}, [{'power': 123, 'distance': 180}])
+        virtual = ({'sub_sport': 58, 'total_distance': 100,
+                    'total_ascent': 10, 'total_descent': 5},
+                   [{'position_lat': 1, 'position_long': 2, 'distance': 100}])
+        merged = ({'sport': 2, 'sub_sport': 58, 'total_distance': 180,
+                   'total_ascent': 10, 'total_descent': 5},
+                  [{'power': 123, 'distance': 180, 'position_lat': 1, 'position_long': 2}])
+        result = compare(edge, virtual, merged)
+        self.assertTrue(result['ok'], result['failures'])
+
+    def test_rejects_smaller_distance_when_garmin_is_greater(self):
+        edge = ({'sport': 2, 'sub_sport': 6, 'total_distance': 180}, [{'power': 123, 'distance': 180}])
+        virtual = ({'sub_sport': 58, 'total_distance': 100,
+                    'total_ascent': 10, 'total_descent': 5},
+                   [{'position_lat': 1, 'position_long': 2, 'distance': 100}])
+        merged = ({'sport': 2, 'sub_sport': 58, 'total_distance': 100,
+                   'total_ascent': 10, 'total_descent': 5},
+                  [{'power': 123, 'distance': 100, 'position_lat': 1, 'position_long': 2}])
+        result = compare(edge, virtual, merged)
+        self.assertFalse(result['ok'])
+        self.assertIn('merged session: total_distance', result['failures'])
+        self.assertIn('native record stream: distance', result['failures'])
+
     @unittest.skipUnless(importlib.util.find_spec('garmin_fit_sdk'), 'Optional Garmin SDK not installed')
     def test_sdk_decodes_synthetic_merge(self):
         a = fixture(developer=False)

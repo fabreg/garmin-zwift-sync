@@ -8,6 +8,7 @@ from fitraw import decode, encode
 
 U8, U16, U32, S32, ENUM = (1, 2), (2, 132), (4, 134), (4, 133), (1, 0)
 ROUTE = {0: S32, 1: S32, 5: U32, 6: U16, 73: U32, 2: U16, 78: U32}
+ROUTE_GEO_ONLY = {0: S32, 1: S32, 2: U16, 78: U32}
 
 
 def field(spec, value):
@@ -65,9 +66,13 @@ def merge(edge_bytes, zwift_bytes, alignment):
     if not laps or es.integer(26) not in (None, len(laps)):
         raise ValueError('Inconsistent Garmin lap count')
     et, zt = es.integer(8), zs.integer(8)
-    distance, ascent, descent = (zs.integer(n) for n in (9, 22, 23))
-    if not et or not zt or not distance or ascent is None or descent is None:
+    garmin_distance = es.integer(9)
+    zwift_distance, ascent, descent = (zs.integer(n) for n in (9, 22, 23))
+    if not et or not zt or not zwift_distance or ascent is None or descent is None:
         raise ValueError('Missing source totals')
+    use_garmin_distance = garmin_distance is not None and garmin_distance > zwift_distance
+    distance = garmin_distance if use_garmin_distance else zwift_distance
+    distance_source = 'garmin' if use_garmin_distance else 'zwift'
     if abs(et - zt) / max(et, zt) > .05:
         raise ValueError('Source timer durations differ by more than five percent')
     er = [m for m in edge if m.definition.number == 20]
@@ -86,36 +91,41 @@ def merge(edge_bytes, zwift_bytes, alignment):
     if any(b < a for a,b in zip(route_distances, route_distances[1:])):
         raise ValueError('Non-monotonic virtual distance')
     # Reject materially truncated routes instead of pretending they are complete.
-    tolerance = max(100, round(distance * .01))
-    if route_distances[0] > tolerance or abs(distance - route_distances[-1]) > tolerance:
+    tolerance = max(100, round(zwift_distance * .01))
+    if route_distances[0] > tolerance or abs(zwift_distance - route_distances[-1]) > tolerance:
         raise ValueError('Virtual distance endpoints do not agree with the source total')
     start, end = positions[0], positions[-1]
     if max(v[1] for v in positions) - min(v[1] for v in positions) > 2**31:
         raise ValueError('Longitude wrap is not supported')
-    max_speed = zs.integer(15)
-    avg_speed = round(distance * 10000 / et)
-    if max_speed is None:
-        max_speed = max((v[73] for v in positions if v[73] is not None), default=None)
-    if max_speed is None or avg_speed > max_speed:
-        raise ValueError('Missing or inconsistent virtual speed')
-    def speeds(avg_field, max_field, enhanced_avg, enhanced_max, avg_speed=avg_speed, max_speed=max_speed):
+    def speeds(avg_field, max_field, enhanced_avg, enhanced_max, avg_speed, max_speed):
         return {avg_field: field(U16, avg_speed if avg_speed < 65535 else None),
                 max_field: field(U16, max_speed if max_speed < 65535 else None),
                 enhanced_avg: field(U32, avg_speed), enhanced_max: field(U32, max_speed)}
+    session_distance_updates = {}
+    lap_distance_updates = {}
+    if not use_garmin_distance:
+        max_speed = zs.integer(15)
+        avg_speed = round(distance * 10000 / et)
+        if max_speed is None:
+            max_speed = max((v[73] for v in positions if v[73] is not None), default=None)
+        if max_speed is None or avg_speed > max_speed:
+            raise ValueError('Missing or inconsistent virtual speed')
+        session_distance_updates = {9: field(U32, distance), **speeds(14, 15, 124, 125, avg_speed, max_speed)}
+        lap_distance_updates = {9: field(U32, distance), **speeds(13, 14, 110, 111, avg_speed, max_speed)}
     bounds = (max(v[0] for v in positions), max(v[1] for v in positions),
               min(v[0] for v in positions), min(v[1] for v in positions))
-    session_updates = {6: field(ENUM, 58), 9: field(U32, distance),
+    session_updates = {6: field(ENUM, 58),
                        22: field(U16, ascent), 23: field(U16, descent),
                        3: field(S32, start[0]), 4: field(S32, start[1]),
                        29: field(S32, bounds[0]), 30: field(S32, bounds[1]),
                        31: field(S32, bounds[2]), 32: field(S32, bounds[3]),
                        38: field(S32, end[0]), 39: field(S32, end[1]),
-                       **speeds(14, 15, 124, 125)}
-    lap_updates = {39: field(ENUM, 58), 9: field(U32, distance),
+                       **session_distance_updates}
+    lap_updates = {39: field(ENUM, 58),
                    21: field(U16, ascent), 22: field(U16, descent),
                    3: field(S32, start[0]), 4: field(S32, start[1]),
                    5: field(S32, end[0]), 6: field(S32, end[1]),
-                   **speeds(13, 14, 110, 111)}
+                   **lap_distance_updates}
     # For multiple laps require shared, exact recorded boundaries and complete
     # virtual samples. No interpolation, time-weighted distance or elevation allocation.
     per_lap = [lap_updates]
@@ -133,7 +143,7 @@ def merge(edge_bytes, zwift_bytes, alignment):
             raise ValueError('Unsupported or ambiguous multi-lap boundaries')
         if any(v is None or any(v[k] is None for k in (0,1,5,73,78)) for v in mapped):
             raise ValueError('Multi-lap route requires complete aligned samples')
-        if mapped[0][5] != 0 or mapped[-1][5] != distance:
+        if not use_garmin_distance and (mapped[0][5] != 0 or mapped[-1][5] != zwift_distance):
             raise ValueError('Multi-lap distance endpoints require exact source totals')
         by_time = {t:i for i,t in enumerate(times)}
         if any(t not in by_time for t in starts+ends):
@@ -145,19 +155,22 @@ def merge(edge_bytes, zwift_bytes, alignment):
         for a,b,timer in zip(starts,ends,timers):
             route = mapped[by_time[a]:by_time[b]+1]
             first,last = route[0],route[-1]
-            lap_distance = last[5]-first[5]
-            peak = max(v[73] for v in route)
-            mean = round(lap_distance * 10000 / timer)
-            if mean > peak:
-                raise ValueError('Inconsistent virtual lap speed')
+            extra = {}
+            if not use_garmin_distance:
+                lap_distance = last[5]-first[5]
+                peak = max(v[73] for v in route)
+                mean = round(lap_distance * 10000 / timer)
+                if mean > peak:
+                    raise ValueError('Inconsistent virtual lap speed')
+                extra = {9: field(U32,lap_distance), **speeds(13,14,110,111,mean,peak)}
             changes_alt = [v[78]-u[78] for u,v in zip(route,route[1:])]
             climbs.append(sum(max(0,x) for x in changes_alt))
             drops.append(sum(max(0,-x) for x in changes_alt))
             per_lap.append({
-                39: field(ENUM,58), 9: field(U32,lap_distance),
+                39: field(ENUM,58),
                 3: field(S32,first[0]), 4: field(S32,first[1]),
                 5: field(S32,last[0]), 6: field(S32,last[1]),
-                **speeds(13,14,110,111,mean,peak)})
+                **extra})
         # Raw altitude change is not necessarily the platform's smoothed total.
         # Only publish per-lap totals when individually rounded recorded changes
         # sum exactly to the source summary; otherwise explicitly invalidate them.
@@ -167,6 +180,7 @@ def merge(edge_bytes, zwift_bytes, alignment):
         for updates, gain, loss in zip(per_lap,up,down):
             updates[21] = field(U16,gain if elevation_reconciled else None)
             updates[22] = field(U16,loss if elevation_reconciled else None)
+    route_fields = ROUTE_GEO_ONLY if use_garmin_distance else ROUTE
     lap_iter = iter(per_lap)
     output = []
     changes = []
@@ -182,7 +196,7 @@ def merge(edge_bytes, zwift_bytes, alignment):
             values = next(records) or {}
             # Unmatched samples retain native physiology but no invented GPS,
             # speed, distance or altitude. FIT invalid sentinels are explicit.
-            updates = {k: field(spec, values.get(k)) for k, spec in ROUTE.items()}
+            updates = {k: field(spec, values.get(k)) for k, spec in route_fields.items()}
         output.append(message.replace(updates) if updates else message)
         changes.append(set(updates))
     result = encode(header, output)
@@ -199,13 +213,15 @@ def merge(edge_bytes, zwift_bytes, alignment):
         'experimental': True, 'virtual_cycling': True, 'alignment_seconds': offset,
         'route_coverage': coverage, 'gps_points': len(positions),
         'garmin_timer_seconds': et / 1000, 'zwift_timer_seconds': zt / 1000,
-        'zwift_distance_m': distance / 100, 'zwift_ascent_m': ascent,
+        'distance_m': distance / 100, 'distance_source': distance_source,
+        'garmin_distance_m': garmin_distance / 100 if garmin_distance is not None else None,
+        'zwift_distance_m': zwift_distance / 100, 'zwift_ascent_m': ascent,
         'first_matched_distance_m': route_distances[0] / 100,
         'last_matched_distance_m': route_distances[-1] / 100,
         'unmatched_records': sum(v is None for v in mapped),
         'garmin_laps': len(laps), 'lap_elevation_reconciled': elevation_reconciled,
         'warnings': [
-            'Session totals come from Zwift; multi-lap distances use exact recorded boundaries.',
+            'Distance and speed come from whichever source recorded the greater total distance; elevation and GPS come from Zwift.',
             'Multi-lap elevation totals are omitted if recorded altitude changes do not reconcile with the source summary.',
             'GPS samples cover only the aligned overlap; no missing positions were invented.',
             'Garmin duration and physiological data are retained; native developer fields may describe the original trainer distance.',
