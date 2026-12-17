@@ -26,6 +26,33 @@ def run_cli(executable, *args):
     return result.stdout
 
 
+class RecentActivities:
+    """One lazy activity-list result per invocation, including a failed lookup.
+
+    Never persist this snapshot or retry it within the same cycle. FIT downloads
+    are still independent and verification always compares actual remote bytes.
+    """
+    def __init__(self, executable, limit):
+        self.executable = executable
+        self.limit = limit
+        self.rows = None
+        self.error = None
+
+    def __call__(self):
+        if self.error is not None:
+            raise self.error
+        if self.rows is None:
+            try:
+                rows = json.loads(run_cli(self.executable, 'activities', '--limit', str(self.limit)))
+                if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                    raise ValueError('Unexpected Garmin activity list schema')
+                self.rows = rows
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                self.error = exc
+                raise
+        return self.rows
+
+
 def download_fit(executable, aid):
     # Use the CLI's explicit ZIP output file, rather than assuming stdout is binary.
     with tempfile.TemporaryDirectory() as folder:
@@ -99,7 +126,7 @@ def store_original(folder, data):
     return dest
 
 
-def scan(executable, zwift_folder, state, limit=20):
+def scan(executable, zwift_folder, state, limit=20, activities=None):
     # Private derived cache, separate from immutable originals and job history.
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     version = hashlib.sha256(Path(__file__).read_bytes() +
@@ -113,10 +140,10 @@ def scan(executable, zwift_folder, state, limit=20):
             PRIMARY KEY (version, garmin, zwift))''')
         db.execute('DELETE FROM activity_index WHERE version != ?', (version,))
         db.execute('DELETE FROM pair_index WHERE version != ?', (version,))
-        return _scan(executable, zwift_folder, state, limit, db, version)
+        return _scan(executable, zwift_folder, state, limit, db, version, activities)
 
 
-def _scan(executable, zwift_folder, state, limit, db, version):
+def _scan(executable, zwift_folder, state, limit, db, version, activities=None):
     report = {'downloaded_or_cached': 0, 'matches': [], 'skipped': 0, 'errors': 0,
               'zwift_ready': 0, 'zwift_waiting': 0, 'zwift_invalid': 0, 'zwift_empty': 0,
               'garmin_list_checked': False, 'garmin_errors': 0}
@@ -153,7 +180,7 @@ def _scan(executable, zwift_folder, state, limit, db, version):
     report['zwift_ready'] = len(zwift)
     if not zwift:
         return report
-    rows = json.loads(run_cli(executable, 'activities', '--limit', str(limit)))
+    rows = (activities or RecentActivities(executable, limit))()
     cache = state / 'garmin'
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     ids = recent_indoor_ids(rows)

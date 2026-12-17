@@ -9,12 +9,12 @@ Garmin Zwift Sync is designed for a small, already busy home server, including R
 | Component | Proposed implementation |
 | --- | --- |
 | FIT processing | Python CLI, standard library where practical |
-| Scheduling | cron (every five minutes initially), with flock on Linux to prevent overlapping runs |
+| Scheduling | cron (hourly initially), with flock on Linux to prevent overlapping runs |
 | State | SQLite, local immutable originals and content-addressed outputs |
 | Optional dashboard | Flask, Jinja templates, plain responsive CSS, system dark mode |
 | Optional production web server | Gunicorn, initially one worker |
 | Optional notifications | Telegram HTTPS, no separate resident process |
-| Monitoring | Optional local metrics export for existing monitoring infrastructure |
+| Monitoring | Atomic operational snapshots, local dashboard disk check, optional log rotation |
 | Distribution | Native Python environment first; optional Docker on ARM64 and AMD64 |
 
 Core commands must exit after each run. Avoid downloading known FITs, rereading unchanged activity files and repeatedly attempting identical merges. Use bounded scans and cache state. A failed or ambiguous operation must not change an original file.
@@ -36,3 +36,5 @@ Garmin's personal API is read-only. Remote upload or replacement is not implemen
 * Report measured results, hardware, Python version and input sizes rather than promising a fixed memory figure.
 
 These are design decisions and provisional targets, not implemented features or measured benchmarks. First validate the merge engine independently and with a second real ride; then integrate incremental processing, state, scheduling and the optional dashboard.
+
+The combined scheduled command can share one lazy, in-memory recent Garmin list between processing and import verification. Do not retain activity-list responses across separate invocations. Verification still downloads candidate FITs and compares exact bytes by hash; it is independent of upload eligibility.

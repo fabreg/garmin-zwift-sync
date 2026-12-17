@@ -143,6 +143,37 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn(digest.encode(), page)
         self.assertNotIn(b'123456789', page)
 
+    def test_operational_status_groups_and_low_disk(self):
+        from dashboard import create_app
+        from collections import namedtuple
+        stamp = '2026-01-02T03:04:00+00:00'
+        (self.root / 'last-run.json').write_text(json.dumps({
+            'completed_at': stamp, 'outcome': 'issues', 'notification': 'failed',
+            'health_notification': 'sent'}))
+        (self.root / 'last-verify.json').write_text(json.dumps({
+            'completed_at': stamp, 'outcome': 'completed', 'verified': 1,
+            'pending': 1, 'downloads': 1, 'errors': 0, 'notification': 'sent',
+            'health_notification': 'quiet', 'private': 'private-id'}))
+        with sqlite3.connect(self.root / 'jobs.sqlite3') as conn:
+            conn.execute('CREATE TABLE jobs (garmin TEXT, zwift TEXT, version TEXT, status TEXT, output TEXT, report TEXT)')
+            for digest, data in [('a'*64, {'sdk_validation': 'passed'}),
+                                 ('b'*64, {'sdk_validation': 'passed', 'remote_verification': {
+                                     'sha256': 'b'*64, 'verified_at': stamp, 'activity_id': 123}}),
+                                 ('c'*64, {'sdk_validation': 'failed'})]:
+                conn.execute('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?)',
+                             ('g', 'z', '2', 'prepared', digest, json.dumps(data)))
+        usage = namedtuple('Usage', 'total used free')(10**10, 10**10-100, 100)
+        client = create_app(self.root, enable_downloads=True).test_client()
+        with patch('dashboard.shutil.disk_usage', return_value=usage):
+            data = client.get('/').data
+        for value in (b'Last import verification', b'Awaiting exact match', b'Telegram: failed',
+                      b'Telegram: sent', b'Low disk space', b'Ready for review',
+                      b'Historically verified', b'Other jobs', b'Download backup'):
+            self.assertIn(value, data)
+        self.assertEqual(data.count(b'Download FIT'), 1)
+        self.assertNotIn(b'private-id', data)
+        self.assertNotIn(b'b'*64, data)
+
     def test_local_stylesheet(self):
         response = self.client.get('/dashboard_static/style.css')
         self.assertEqual(response.status_code, 200)
