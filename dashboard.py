@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import sqlite3
+import shutil
 
 from flask import Flask, abort, render_template, request, send_file
 
@@ -79,9 +80,9 @@ def display_duration(seconds):
     return f'{hours}h {minutes:02d}m {seconds:02d}s'
 
 
-def last_run(state, tz=timezone.utc):
+def read_status(state, filename, tz, keys):
     try:
-        with (state / 'last-run.json').open() as stream:
+        with (state / filename).open() as stream:
             data = json.loads(stream.read(8192))
         if not isinstance(data, dict):
             return None
@@ -90,16 +91,42 @@ def last_run(state, tz=timezone.utc):
             return None
     except (OSError, ValueError):
         return None
-    def count(key):
+    result = {'completed_at': stamp, 'outcome': data['outcome']}
+    for key in keys:
         n = data.get(key)
-        return n if type(n) is int and n >= 0 else None
-    garmin = ('List retrieved' if data.get('garmin_list_checked') is True
-              else 'Not checked / unavailable')
-    if count('garmin_errors'):
+        result[key] = n if type(n) is int and n >= 0 else None
+    for key in ('notification', 'health_notification'):
+        value = data.get(key)
+        result[key] = value if value in ('disabled', 'quiet', 'sent', 'failed') else None
+    result['garmin_list_checked'] = data.get('garmin_list_checked') is True
+    return result
+
+
+def last_run(state, tz=timezone.utc):
+    run = read_status(state, 'last-run.json', tz,
+                      ('zwift_ready', 'zwift_waiting', 'zwift_invalid', 'zwift_empty',
+                       'downloaded_or_cached', 'garmin_errors', 'scan_errors', 'errors', 'sdk_failed'))
+    if run is None:
+        return None
+    garmin = ('List retrieved' if run['garmin_list_checked'] else 'Not checked / unavailable')
+    if run['garmin_errors']:
         garmin = 'List retrieved; FIT retrieval or read issues'
-    return {'completed_at': stamp, 'outcome': data['outcome'], 'garmin': garmin,
-            'ready': count('zwift_ready'), 'waiting': count('zwift_waiting'),
-            'invalid': count('zwift_invalid'), 'empty': count('zwift_empty'), 'cached': count('downloaded_or_cached')}
+    return {**run, 'garmin': garmin, 'ready': run['zwift_ready'], 'waiting': run['zwift_waiting'],
+            'invalid': run['zwift_invalid'], 'empty': run['zwift_empty'], 'cached': run['downloaded_or_cached']}
+
+
+def last_verify(state, tz=timezone.utc):
+    return read_status(state, 'last-verify.json', tz,
+                       ('verified', 'already_verified', 'pending', 'downloads', 'errors'))
+
+
+def disk_status(state):
+    try:
+        usage = shutil.disk_usage(state)
+        return {'free_gib': usage.free / 1024**3,
+                'low': usage.free < 1024**3 or usage.free < usage.total * .05}
+    except OSError:
+        return None
 
 
 def snapshot(state, tz=timezone.utc):
@@ -131,9 +158,11 @@ def snapshot(state, tz=timezone.utc):
             verified_at = (display_time(proof.get('verified_at'), tz)
                            if status == 'prepared' and isinstance(proof, dict) and valid_digest(output)
                            and proof.get('sha256') == output else None)
+            eligible = status == 'prepared' and valid_digest(output) and data.get('sdk_validation') == 'passed'
             rows.append({
+                'group': 'verified' if verified_at else ('review' if eligible else 'other'),
                 'verified_at': verified_at,
-                'download_id': job_id if status == 'prepared' and valid_digest(output) and data.get('sdk_validation') == 'passed' else None,
+                'download_id': job_id if eligible else None,
                 'status': status if status in ('prepared', 'refused') else 'unknown',
                 'version': version,
                 'activity_start': display_time(data.get('activity_start_utc'), tz),
@@ -194,9 +223,11 @@ def create_app(state_dir=None, enable_downloads=None):
             state_status, counts, rows = snapshot(state, tz)
         except (sqlite3.Error, OSError):
             return render_template('index.html', state_status='unavailable',
-                                   counts=None, rows=[], run=last_run(state, tz), downloads=downloads, tz_name=tz_name), 503
+                                   counts=None, rows=[], run=last_run(state, tz), verification=last_verify(state, tz),
+                                   disk=disk_status(state), downloads=downloads, tz_name=tz_name), 503
         return render_template('index.html', state_status=state_status,
-                               counts=counts, rows=rows, run=last_run(state, tz), downloads=downloads, tz_name=tz_name)
+                               counts=counts, rows=rows, run=last_run(state, tz), verification=last_verify(state, tz),
+                               disk=disk_status(state), downloads=downloads, tz_name=tz_name)
 
     @app.get('/download/<int:job_id>')
     def download(job_id):

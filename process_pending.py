@@ -1,7 +1,6 @@
 """One-shot local processing. No web server and no remote account writes."""
 import argparse
 from datetime import datetime, timedelta, timezone
-import tempfile
 import hashlib
 from importlib.metadata import version, PackageNotFoundError
 import json
@@ -9,12 +8,14 @@ import os
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
 
 from fitcheck import activity, match
 from fitmerge import merge
-from sync_scan import scan, store_original, MAX_FIT
+from sync_scan import scan, store_original, MAX_FIT, RecentActivities
 from notify_telegram import notify
 from health_notify import notify_health
+from run_status import write_status
 
 # Bump whenever merge semantics or validation policy change.
 ENGINE_VERSION = '2'
@@ -62,21 +63,10 @@ def sdk_status(gp, zp, dest):
 
 def write_run_status(state, report, outcome):
     """Publish a small atomic snapshot of the last completed scan, no IDs or paths."""
-    state.mkdir(parents=True, exist_ok=True, mode=0o700)
     keys = ('zwift_ready', 'zwift_waiting', 'zwift_invalid', 'zwift_empty', 'garmin_list_checked',
-            'garmin_errors', 'downloaded_or_cached', 'errors')
-    data = {key: report[key] for key in keys if key in report}
-    data.update(completed_at=datetime.now(timezone.utc).isoformat(), outcome=outcome)
-    fd, temp = tempfile.mkstemp(dir=state)
-    try:
-        with os.fdopen(fd, 'w') as stream:
-            json.dump(data, stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temp, state / 'last-run.json')
-    finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
+            'garmin_errors', 'downloaded_or_cached', 'errors', 'prepared', 'already_prepared',
+            'refused', 'newly_refused', 'sdk_failed', 'scan_errors')
+    write_status(state, 'last-run.json', report, outcome, keys)
 
 
 def local_pair(garmin, zwift, state):
@@ -195,31 +185,36 @@ def main():
     source.add_argument('--local-pair', type=Path, nargs=2, metavar=('GARMIN', 'ZWIFT'))
     parser.add_argument('--validate-sdk', action='store_true', help='Run optional official SDK checks on matched outputs')
     parser.add_argument('--revalidate-sdk', action='store_true', help='Force fresh SDK checks even on unchanged prepared files')
+    parser.add_argument('--verify-imports', action='store_true', help='Verify imports after processing using the same read-only activity list')
     parser.add_argument('--state-dir', type=Path, required=True)
     parser.add_argument('--gc-personal', default='gc-personal')
     parser.add_argument('--limit', type=int, default=20, choices=range(1, 101))
     args = parser.parse_args()
     if args.zwift_dir is not None and not args.zwift_dir.is_dir():
         parser.error('Zwift directory does not exist')
+    if args.verify_imports and args.local_pair:
+        parser.error('--verify-imports requires --zwift-dir')
     os.umask(0o077)
+    activities = RecentActivities(args.gc_personal, args.limit) if args.verify_imports else None
     report = {}
     new_rides = []
     try:
         report = (local_pair(*args.local_pair, args.state_dir) if args.local_pair else
-                  scan(args.gc_personal, args.zwift_dir, args.state_dir, args.limit))
+                  scan(args.gc_personal, args.zwift_dir, args.state_dir, args.limit, activities=activities))
         result = process(report, args.state_dir, validate_sdk=args.validate_sdk or args.revalidate_sdk,
                          force_sdk=bool(args.local_pair or args.revalidate_sdk), new_rides=new_rides)
         failed = bool(report['errors'] or result['errors'] or result['newly_refused'] or result['sdk_failed'])
-        if not args.local_pair:
-            write_run_status(args.state_dir, report, 'issues' if failed else 'completed')
     except (ValueError, OSError, RuntimeError, sqlite3.Error, subprocess.TimeoutExpired):
         if not args.local_pair:
+            health = notify_health(args.state_dir, 'processing', ['fatal'])
             try:
-                write_run_status(args.state_dir, report, 'failed')
+                write_run_status(args.state_dir, {**report, 'health_notification': health}, 'failed')
             except OSError:
                 pass
-            health = notify_health(args.state_dir, 'processing', ['fatal'])
             print(json.dumps({'health_notification': health}))
+        if args.verify_imports:
+            from verify_import import run_verification
+            run_verification(args.state_dir, args.gc_personal, args.limit, activities=activities)
         parser.exit(2, 'Local processing failed; inspect configuration privately\n')
     # Local-pair review never sends a notification or reports a live scan.
     notification = 'disabled' if args.local_pair else notify({**result, 'scan_errors': report['errors']}, rides=new_rides)
@@ -229,9 +224,21 @@ def main():
         args.state_dir, 'processing', issues, checked=bool(report.get('garmin_list_checked'))
         and bool(result['prepared'] or result['already_prepared'])
         and bool(args.validate_sdk or args.revalidate_sdk)))
-    print(json.dumps({'scan_errors': report['errors'], **result, 'notification': notification,
-                      'health_notification': health}))
-    return 2 if failed or notification == 'failed' or health == 'failed' else 0
+    summary = {'scan_errors': report['errors'], **result, 'notification': notification,
+               'health_notification': health}
+    failed = failed or 'failed' in (notification, health)
+    if not args.local_pair:
+        try:
+            write_run_status(args.state_dir, {**report, **summary}, 'issues' if failed else 'completed')
+        except OSError:
+            print('Unable to record processing status', file=sys.stderr)
+            failed = True
+    print(json.dumps(summary))
+    if args.verify_imports:
+        from verify_import import run_verification
+        verify_code = run_verification(args.state_dir, args.gc_personal, args.limit, activities=activities)
+        failed = failed or verify_code != 0
+    return 2 if failed else 0
 
 
 if __name__ == '__main__':

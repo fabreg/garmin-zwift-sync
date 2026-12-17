@@ -37,11 +37,27 @@
           <article><span>Garmin Personal API</span><strong>{{ run.garmin }}</strong><p class="muted small">{{ run.cached if run.cached is not none else '—' }} indoor FITs retrieved or cached</p></article>
           <article><span>Zwift local inbox</span><strong>{{ run.ready if run.ready is not none else '—' }} ready</strong><p class="muted small">{{ run.waiting if run.waiting is not none else '—' }} waiting · {{ run.empty if run.empty is not none else '—' }} empty · {{ run.invalid if run.invalid is not none else '—' }} invalid / unsupported</p></article>
         </div>
+        <p class="small">Telegram: {{ run.notification or 'Not recorded' }} · Health alert: {{ run.health_notification or 'Not recorded' }}</p>
       {% else %}
         <p class="muted">No recorded acquisition check yet.</p>
       {% endif %}
       <p class="muted small">Last recorded result only; not live connectivity. Zwift is a local inbox, not an API connection.</p>
     </section>
+    <section class="history operations" aria-label="Import verification">
+      <h2>Last import verification</h2>
+      {% if verification %}
+        <p class="muted small">{{ verification.completed_at }} · {{ {'completed': 'Completed', 'issues': 'Completed with issues', 'failed': 'Failed'}[verification.outcome] }}</p>
+        <div class="stats sources">
+          <article><span>New exact matches</span><strong>{{ verification.verified if verification.verified is not none else '—' }}</strong><p class="muted small">{{ verification.already_verified if verification.already_verified is not none else '—' }} previously verified</p></article>
+          <article><span>Awaiting exact match</span><strong>{{ verification.pending if verification.pending is not none else '—' }}</strong><p class="muted small">{{ verification.downloads if verification.downloads is not none else '—' }} downloads · {{ verification.errors if verification.errors is not none else '—' }} errors</p></article>
+        </div>
+        <p class="small">Telegram: {{ verification.notification or 'Not recorded' }} · Health alert: {{ verification.health_notification or 'Not recorded' }}</p>
+      {% else %}
+        <p class="muted">No recorded verification run yet.</p>
+      {% endif %}
+      <p class="muted small">No exact match does not establish that an activity is absent from Garmin Connect.</p>
+    </section>
+    {% if disk %}<p class="small {{ 'refused' if disk.low else 'muted' }}">{{ 'Low disk space · ' if disk.low else '' }}State filesystem: {{ '%.2f'|format(disk.free_gib) }} GiB free</p>{% endif %}
     {% if counts is not none %}
     <section class="stats" aria-label="Job totals">
       <article><span>Prepared locally</span><strong>{{ counts.prepared }}</strong></article>
@@ -55,12 +71,16 @@
       <p class="muted small">Latest 20 entries by insertion order · {{ tz_name }}. Import verification records the last exact FIT match, not live presence.</p>
       {% if downloads %}<p class="muted small">Download validated FITs for manual review and import. <a class="download" href="https://connect.garmin.com/modern/import-data" target="_blank" rel="noopener noreferrer">Open Garmin import</a>. Never import a second copy of the same ride.</p>{% endif %}
       {% if rows %}
+      {% for group, heading in [('review', 'Ready for review · import not verified'), ('verified', 'Historically verified'), ('other', 'Other jobs · review required')] %}
+      {% set group_rows = rows|selectattr('group', 'eq', group)|list %}
+      {% if group_rows %}
+      <h3>{{ heading }} ({{ group_rows|length }})</h3>
       <div class="rides">
-        {% for row in rows %}
+        {% for row in group_rows %}
         <article class="ride">
           <div class="ride-heading">
             <div><strong>{{ row.activity_start or 'Unknown date' }}</strong><span>Engine {{ row.version }} · <b class="status {{ row.status }}">{{ {'prepared': 'Prepared', 'refused': 'Refused', 'unknown': 'Unknown'}[row.status] }}</b></span></div>
-            {% if downloads and row.download_id %}<a class="refresh download" href="{{ url_for('download', job_id=row.download_id) }}">Download FIT</a>{% endif %}
+            {% if downloads and row.download_id %}<a class="refresh download" href="{{ url_for('download', job_id=row.download_id) }}">{{ 'Download backup' if row.verified_at else 'Download FIT' }}</a>{% endif %}
           </div>
           <dl class="ride-metrics">
             <div><dt>Distance</dt><dd>{{ '%.2f km'|format(row.distance) if row.distance is not none else '—' }}</dd></div>
@@ -69,10 +89,12 @@
             <div><dt>GPS coverage</dt><dd>{{ '%.1f%%'|format(row.coverage * 100) if row.coverage is not none else '—' }}</dd></div>
           </dl>
           <p class="small">{% if row.status == 'prepared' %}Merge passed · {{ row.sdk }}{% else %}Not prepared{% endif %}</p>
-          {% if row.verified_at %}<p class="small prepared">Garmin Connect: Imported · SHA-256 verified {{ row.verified_at }}</p>{% else %}<p class="muted small">Garmin Connect: import not verified · Not uploaded by tool</p>{% endif %}
+          {% if row.verified_at %}<p class="small prepared">Garmin Connect: SHA-256 verified {{ row.verified_at }}</p>{% else %}<p class="muted small">Garmin Connect: import not verified · Not uploaded by tool</p>{% endif %}
         </article>
         {% endfor %}
       </div>
+      {% endif %}
+      {% endfor %}
       {% else %}
         <p class="empty">No jobs to display.</p>
       {% endif %}

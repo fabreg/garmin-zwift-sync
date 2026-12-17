@@ -44,3 +44,6 @@ footer { margin-top: 1.5rem; text-align: center; }
 .ride-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: .7rem; margin: .9rem 0; }
 .ride-metrics dt { color: var(--muted); font-size: .8rem; }
 .ride-metrics dd { margin: .15rem 0; font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+h3 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
+@media (max-width: 380px) { .sources, .stats { grid-template-columns: minmax(0, 1fr); } .history { padding: .8rem; } }

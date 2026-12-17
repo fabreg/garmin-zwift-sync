@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from verify_import import verify
+from verify_import import verify, run_verification
 
 
 class ImportVerificationTests(unittest.TestCase):
@@ -59,6 +59,31 @@ class ImportVerificationTests(unittest.TestCase):
                 'verify_import.download_fit') as download:
             self.assertEqual(verify(self.root, 'fake')['verified'], 0)
             download.assert_not_called()
+
+    def test_verification_status_does_not_expose_activity_data(self):
+        import contextlib
+        import io
+        with patch('verify_import.download_fit', return_value=self.data), patch(
+                'verify_import.send_text', return_value='failed'), patch(
+                'verify_import.notify_health', return_value='quiet'), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_verification(self.root, 'fake', activity_id=12), 2)
+        status = json.loads((self.root / 'last-verify.json').read_text())
+        self.assertEqual(status['outcome'], 'issues')
+        self.assertEqual(status['notification'], 'failed')
+        self.assertEqual(status['verified'], 1)
+        self.assertNotIn('activity_id', status)
+        self.assertNotIn(self.digest, json.dumps(status))
+        self.assertIn('remote_verification', self.report())
+
+    def test_invalid_remote_response_records_failure_without_credentials(self):
+        import contextlib
+        import io
+        with patch('verify_import.run_cli', side_effect=RuntimeError('private token')), patch(
+                'verify_import.notify_health', return_value='sent'), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_verification(self.root, 'fake'), 2)
+        status = (self.root / 'last-verify.json').read_text()
+        self.assertEqual(json.loads(status)['outcome'], 'failed')
+        self.assertNotIn('private token', status)
 
 
 if __name__ == '__main__':

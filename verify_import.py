@@ -1,5 +1,6 @@
 """Read-only Garmin import verification using exact FIT SHA-256 equality."""
 import argparse
+from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -8,20 +9,22 @@ import os
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
 import zipfile
 
 from sync_scan import download_fit, run_cli, MAX_FIT
 from process_pending import digest_ok
 from health_notify import notify_health
 from notify_telegram import send_text
+from run_status import write_status
 
 
-def verify(state, executable, limit=20, activity_id=None):
-    counts = dict(verified=0, already_verified=0, downloads=0, errors=0)
+def verify(state, executable, limit=20, activity_id=None, activities=None):
+    counts = dict(verified=0, already_verified=0, downloads=0, errors=0, pending=0, garmin_list_checked=False)
     database = state / 'jobs.sqlite3'
     if not database.is_file():
         return counts
-    with sqlite3.connect(database, timeout=5) as conn:
+    with closing(sqlite3.connect(database, timeout=5)) as conn:
         rows = conn.execute("SELECT rowid, output, report FROM jobs WHERE status='prepared' ORDER BY rowid DESC").fetchall()
         pending = []
         for job, digest, raw in rows:
@@ -46,9 +49,11 @@ def verify(state, executable, limit=20, activity_id=None):
         if activity_id is not None:
             candidates = [activity_id]
         else:
-            recent = json.loads(run_cli(executable, 'activities', '--limit', str(limit)))
+            recent = (activities() if activities is not None else
+                      json.loads(run_cli(executable, 'activities', '--limit', str(limit))))
             if not isinstance(recent, list):
                 raise ValueError('Unexpected Garmin list')
+            counts['garmin_list_checked'] = True
             candidates = []
             for row in recent:
                 if not isinstance(row, dict):
@@ -107,6 +112,7 @@ def verify(state, executable, limit=20, activity_id=None):
             pending = [item for item in pending if item[1] != digest]
             if not pending:
                 break
+        counts['pending'] = len(pending)
         return counts
 
 
@@ -120,18 +126,33 @@ def main():
     if args.activity_id is not None and args.activity_id <= 0:
         parser.error('Activity ID must be positive')
     os.umask(0o077)
+    return run_verification(args.state_dir, args.gc_personal, args.limit, args.activity_id)
+
+
+def run_verification(state, executable, limit=20, activity_id=None, activities=None):
+    counts = {}
     try:
-        counts = verify(args.state_dir, args.gc_personal, args.limit, args.activity_id)
+        counts = verify(state, executable, limit, activity_id, activities=activities)
     except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.TimeoutExpired):
-        health = notify_health(args.state_dir, 'verification', ['fatal'])
-        print(json.dumps({'health_notification': health}))
-        parser.exit(2, 'Import verification failed; inspect local configuration privately\n')
-    health = notify_health(args.state_dir, 'verification', ['verification'] if counts['errors'] else [],
-                           checked=bool(counts['downloads']))
-    notification = (send_text(f"✓ Garmin Zwift Sync\\nImported FITs verified by SHA-256: {counts['verified']}\\nNo remote writes performed.")
-                    if counts['verified'] else 'quiet')
-    print(json.dumps({**counts, 'health_notification': health, 'notification': notification}))
-    return 2 if counts['errors'] or (args.activity_id is not None and not counts['verified']) or 'failed' in (health, notification) else 0
+        health = notify_health(state, 'verification', ['fatal'])
+        summary = {'health_notification': health}
+        outcome = 'failed'
+    else:
+        health = notify_health(state, 'verification', ['verification'] if counts['errors'] else [],
+                               checked=bool(counts['downloads']))
+        notification = (send_text(f"✓ Garmin Zwift Sync\nImported FITs verified by SHA-256: {counts['verified']}\nNo remote writes performed.")
+                        if counts['verified'] else 'quiet')
+        summary = {**counts, 'health_notification': health, 'notification': notification}
+        outcome = ('issues' if counts['errors'] or (activity_id is not None and not counts['verified'])
+                   or 'failed' in (health, notification) else 'completed')
+    print(json.dumps(summary))
+    try:
+        write_status(state, 'last-verify.json', summary, outcome,
+                     ('verified', 'already_verified', 'downloads', 'errors', 'pending', 'garmin_list_checked'))
+    except OSError:
+        print('Unable to record verification status', file=sys.stderr)
+        return 2
+    return 0 if outcome == 'completed' else 2
 
 
 if __name__ == '__main__':

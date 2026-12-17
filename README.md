@@ -97,7 +97,10 @@ For supported export options and the official Garmin Personal API, see [FIT down
 - [x] Optional integrity-checked dashboard FIT download (local only)
 - [ ] Verify live dashboard download and post-sync replacement stability
 - [x] Exact remote FIT hash match observed on second real ride
-- [ ] Validate scheduled read-only import verification
+- [ ] Validate scheduled read-only import verification on the live Raspberry Pi
+- [x] Optional combined read-only processing and verification with a single activity list per cycle
+- [x] Dashboard verification history, notification outcomes and disk-space warning
+- [x] Document private log rotation and migration from separate cron entries
 - [x] Offline replacement decision model with synthetic tests
 - [ ] Establish supported write access and validate assisted replacement
 
@@ -117,4 +120,4 @@ MIT. See [LICENSE](LICENSE).
 
 ## Experimental development
 
-See the [experimental features guide](docs/experimental.md) for the local merge, independent SDK checker, SQLite processing and optional Flask dashboard. Remote account writes remain unsupported. See the [offline replacement plan](docs/replacement-plan.md) for the synthetic decision model and prerequisites.
+See the [experimental features guide](docs/experimental.md) for the local merge, independent SDK checker, SQLite processing and optional Flask dashboard. For a combined hourly processing and exact import-verification check, see [native setup](docs/native-setup.md#optional-combined-preparation-and-verification). The dashboard distinguishes local preparation from historical exact verification; it cannot establish live activity presence. Remote account writes remain unsupported. See the [offline replacement plan](docs/replacement-plan.md) for the synthetic decision model and prerequisites.
