@@ -79,6 +79,71 @@ class FitCheckTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_fit(synthetic_fit()[:-1])
 
+    def test_adjacent_channel_lag_peak_accepted(self):
+        # Smooth signals with power aligned at 0s and cadence shifted by 1s
+        # reproduce the tight tie between adjacent offsets observed on steady
+        # real rides while dropping sharply at non-adjacent offsets.
+        rng = random.Random(11)
+        n = 400
+        def series(base, amp, pull, step):
+            value = base
+            out = []
+            for _ in range(n + 2):
+                value = value + (base - value) * pull + rng.uniform(-step, step)
+                out.append(max(base - amp, min(base + amp, value)))
+            return out
+        power = series(220, 90, 0.10, 26)
+        cadence = series(85, 18, 0.10, 4.5)
+        edge = ({5: 2, 6: 6}, [
+            {253: 1000 + i, 7: round(power[i]), 4: round(cadence[i])}
+            for i in range(n)
+        ])
+        zwift = ({5: 2, 6: 58}, [
+            {253: 1000 + i, 7: round(power[i]), 4: round(cadence[i + 1]), 0: i, 1: i}
+            for i in range(n)
+        ])
+        result = match(edge, zwift)
+        self.assertTrue(result['candidate'], result)
+        self.assertIn(result['zwift_minus_garmin_seconds'], (0, -1))
+        self.assertLess(result['score_margin'], 0.005)
+        self.assertGreaterEqual(result['distinct_score_margin'], 0.02)
+
+    def test_periodic_ambiguous_peaks_rejected(self):
+        # Repeating every 10 seconds produces multiple high non-adjacent peaks.
+        pattern_p = [150, 260, 200, 180, 300, 170, 240, 190, 280, 160]
+        pattern_c = [80, 95, 88, 82, 100, 78, 92, 85, 98, 79]
+        n = 200
+        edge = ({5: 2, 6: 6}, [
+            {253: 1000 + i, 7: pattern_p[i % 10], 4: pattern_c[i % 10]}
+            for i in range(n)
+        ])
+        zwift = ({5: 2, 6: 58}, [
+            {253: 1000 + i, 7: pattern_p[i % 10], 4: pattern_c[i % 10], 0: i, 1: i}
+            for i in range(n)
+        ])
+        result = match(edge, zwift)
+        self.assertFalse(result['candidate'])
+
+    def test_broad_flat_plateau_rejected(self):
+        import math
+        # Very slow sine wave creates a wide flat correlation peak beyond +/-1s.
+        n = 300
+        edge = ({5: 2, 6: 6}, [
+            {253: 1000 + i,
+             7: round(200 + 80 * math.sin(i / 40)),
+             4: round(85 + 15 * math.sin(i / 40))}
+            for i in range(n)
+        ])
+        zwift = ({5: 2, 6: 58}, [
+            {253: 1000 + i,
+             7: round(200 + 80 * math.sin(i / 40)),
+             4: round(85 + 15 * math.sin(i / 40)),
+             0: i, 1: i}
+            for i in range(n)
+        ])
+        result = match(edge, zwift)
+        self.assertFalse(result['candidate'])
+
 
 if __name__ == '__main__':
     unittest.main()

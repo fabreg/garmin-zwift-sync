@@ -138,10 +138,18 @@ def match(edge, zwift):
     score, offset, count, pc, cc = candidates[0]
     coverage = count / max(len(er), len(zr))
     margin = score - candidates[1][0]
-    return {'candidate': coverage >= .85 and pc >= .8 and cc >= .8 and margin >= .005,
+    distinct_margin = min((score - s for s, o, *_ in candidates[1:] if abs(o - offset) > 1), default=0.0)
+    # Allow a tight tie strictly with an adjacent (+/-1s) sample (e.g. sub-second
+    # channel lag between power and cadence) when alignment is strong and all
+    # non-adjacent offsets drop off sharply.
+    unique_peak = margin >= .005 or (
+        coverage >= .95 and pc >= .9 and cc >= .85 and distinct_margin >= .02
+    )
+    return {'candidate': coverage >= .85 and pc >= .8 and cc >= .8 and unique_peak,
             'zwift_minus_garmin_seconds': offset, 'overlap': count,
             'coverage': round(coverage, 4), 'power_correlation': round(pc, 4),
-            'cadence_correlation': round(cc, 4), 'score_margin': round(margin, 4)}
+            'cadence_correlation': round(cc, 4), 'score_margin': round(margin, 4),
+            'distinct_score_margin': round(distinct_margin, 4)}
 
 
 def main():
